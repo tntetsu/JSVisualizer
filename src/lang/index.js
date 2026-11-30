@@ -58,6 +58,11 @@
  * @property {(event: object) => any[]} [unreachable]  変数から指されていないが、メモリのビューのヒープの側に描く値（省略できる。
  *   C：プログラムの終わりの、解放し忘れた malloc の領域。ADR-056 の追記）
  * @property {(v: any) => boolean} [leaked]  解放し忘れた箱か（メモリのビューで色を付けて描く。省略できる）
+ * @property {(v: any) => ({array: any[], index: number}|null)} [arrayView]  配列ではない値が、配列の中の位置を指すなら
+ *   その配列と番号（省略できる。C のポインタ。ADR-057）。配列のビュー（Arrays・ExecTrace）は、いつも 0 番を指す変数を
+ *   配列として描き（int *a = malloc(…)・引数 int arr[]）、途中を指す変数をマス目の下の印にする（p = a + 2）
+ * @property {(a: any[], b: any[]) => boolean} [sameArray]  2 つの配列が同じ箱か（省略できる。既定は === 。
+ *   C はトレースの時点ごとの複製をまたいで比べるため、箱の番号で比べる）
  * @property {(v: any) => string|null} [emptyText]  要素が 0 個のときの書き方（かっこを並べた形と違う場合だけ。Python の set → set()）
  * @property {(v: any, count: number) => boolean} [trailingComma]  要素を count 個すべて並べたとき、最後にコンマを付けるか（Python の 1 要素の tuple → (1,)）
  */

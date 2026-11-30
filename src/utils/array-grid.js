@@ -72,9 +72,51 @@ export function computeSubscriptVars(source) {
 }
 
 /**
+ * 値が配列の中の位置ならその配列と番号（言語プロファイルの省略できる valueModel.arrayView。C のポインタ。ADR-057）。
+ * 配列そのもの・arrayView を持たない言語（JS・Python・Java）の値は null
+ * @returns {{ array: any[], index: number } | null}
+ */
+export function arrayPosition(v) {
+  if (Array.isArray(v)) return null;
+  return vm().arrayView?.(v) ?? null;
+}
+
+/** 同じ配列か（言語プロファイルの省略できる valueModel.sameArray。C はトレースの時点ごとの複製をまたいで箱の番号で比べる） */
+const sameArray = (a, b) => a === b || !!vm().sameArray?.(a, b);
+
+/**
+ * 配列のビュー（Arrays・ExecTrace）で配列として見せる変数の名前（ADR-057）：
+ * 値が配列のことがある変数と、arrayView がいつも配列の先頭（0 番）の位置だと答える変数
+ * （C の int *a = malloc(…)・関数の引数 int arr[]）。途中を指すことのある変数は、配列のマス目の下の印にする
+ * （detectPointerVars）。arrayView を持たない言語では、値が配列のことがある変数だけ（従来どおり）
+ * @param {Iterable<Map<string, any>>} envMaps 各時点の変数（flattenEnv の結果）
+ * @returns {Set<string>}
+ */
+export function arrayVarNamesIn(envMaps) {
+  const arrays = new Set(), starts = new Set(), inside = new Set();
+  for (const vars of envMaps) {
+    for (const [name, v] of vars) {
+      if (BUILTIN_NAMES.has(name)) continue;
+      if (Array.isArray(v)) { arrays.add(name); continue; }
+      const pos = arrayPosition(v);
+      if (pos) (pos.index === 0 ? starts : inside).add(name);
+    }
+  }
+  for (const name of starts) if (!inside.has(name)) arrays.add(name);
+  return arrays;
+}
+
+/** 配列として見せる値：配列そのものか、配列の先頭を指す値（arrayView）の配列。どちらでもなければ undefined */
+export function resolveArray(v) {
+  if (Array.isArray(v)) return v;
+  const pos = arrayPosition(v);
+  return pos && pos.index === 0 ? pos.array : undefined;
+}
+
+/**
  * ある1スナップショットの変数群から、指定した配列を指すポインタ変数を検出する。
  * 条件: `BUILTIN_NAMES` に含まれない・他の配列変数名でない・`subscriptVars` に
- * 登場する・整数型で `[0, arr.length)` に収まる。
+ * 登場する・整数型で `[0, arr.length)` に収まる。または、arr の中の位置を指す値（arrayView。ADR-057）。
  * @param {Map<string, any>} vars 現在のスナップショットの全変数
  * @param {any[]} arr 対象配列（配列でなければ常に空のMapを返す）
  * @param {Set<string>} subscriptVars computeSubscriptVars() の結果
@@ -87,6 +129,12 @@ export function detectPointerVars(vars, arr, subscriptVars, arrayVarNames) {
   for (const [name, val] of vars) {
     if (BUILTIN_NAMES.has(name)) continue;
     if (arrayVarNames.has(name)) continue;
+    // 配列の中の位置を指す値（C のポインタ p = a + 2。arrayView）は、その配列なら、添字に使われていなくても印にする（ADR-057）
+    const pos = arrayPosition(val);
+    if (pos) {
+      if (sameArray(pos.array, arr) && pos.index >= 0 && pos.index < arr.length) ptrByName.set(name, pos.index);
+      continue;
+    }
     if (!subscriptVars.has(name)) continue;
     if (
       typeof val === 'number'
@@ -180,7 +228,8 @@ export function renderArrayGrid({
     // undefined（値を入れていない要素・穴）は「—」で示す。文字が長くマスに収まらないため（ADR-054）
     const isUndef = kind === 'undefined';
     const content = isUndef ? '—'
-                  : kind === 'string' ? esc(v)
+                  // JS の文字列は引用符なしで書く。文字列でない 1 つの値（C の char・ポインタ）は言語の書き方（'c'・&x。ADR-057）
+                  : kind === 'string' ? esc(typeof v === 'string' ? v : vm().literal(v))
                   : kind === 'number' || kind === 'bool' || kind === 'none' ? esc(vm().literal(v))
                   : isObj ? formatValue(v)
                   : esc(String(v));

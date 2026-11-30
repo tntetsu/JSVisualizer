@@ -17,7 +17,7 @@
 import { vm } from '../../utils/value-model.js';
 import { BaseView } from '../base-view.js';
 import { flattenEnv, BUILTIN_NAMES, formatValue, formatValueDiff, esc } from '../../utils/format.js';
-import { computeSubscriptVars, detectPointerVars, renderArrayGrid } from '../../utils/array-grid.js';
+import { arrayPosition, arrayVarNamesIn, computeSubscriptVars, detectPointerVars, renderArrayGrid, resolveArray } from '../../utils/array-grid.js';
 import { buildExecRows } from '../../utils/line-exec.js';
 import { t } from '../../i18n.js';
 
@@ -145,7 +145,7 @@ export function renderRowDiagram({ envMap, arrayVarNames, subscriptVars, cellPx 
   let html = '';
   for (const arrName of arrayVarNames) {
     if (!envMap.has(arrName)) continue;
-    const arr = envMap.get(arrName);
+    const arr = resolveArray(envMap.get(arrName));
     const ptrByName = detectPointerVars(envMap, arr, subscriptVars, arrayVarNames);
     const maxVal = Array.isArray(arr)
       ? arr.reduce((m, v) => vm().kind(v) === 'number' && isFinite(vm().numberValue(v)) ? Math.max(m, Math.abs(vm().numberValue(v))) : m, 0)
@@ -203,17 +203,24 @@ export class ExecTrace extends BaseView {
     const varNames = [];
     const varSet   = new Set();
     const arrayVarNames = new Set();
+    const pointerNames = new Set();   // 配列の中を指す値（C のポインタ。arrayView）を持つ変数（ADR-057）
+    const envs = [];
     for (const si of humanSteps) {
       const ev = trace[si];
       if (!ev) continue;
-      for (const [k, v] of flattenEnv(ev.env)) {   // flattenEnv は Map を返す
+      const vars = flattenEnv(ev.env);   // flattenEnv は Map を返す
+      envs.push(vars);
+      for (const [k, v] of vars) {
         if (!varSet.has(k) && !BUILTIN_NAMES.has(k) && !isFunctionVal(v)) {
           varSet.add(k);
           varNames.push(k);
         }
         if (Array.isArray(v)) arrayVarNames.add(k);
+        if (arrayPosition(v)) pointerNames.add(k);
       }
     }
+    // いつも配列の先頭を指すポインタ（C の int *a = malloc(…)・引数 int arr[]）も配列として描く（ADR-057）
+    for (const k of arrayVarNamesIn(envs)) arrayVarNames.add(k);
 
     // 配列が1つでもあれば、ポインタ・オーバーレイ用の列を追加する
     // （Arraysビューと同じ「配列セル＋ポインタラベル」表現を統合したもの。ADR-037。
@@ -224,7 +231,7 @@ export class ExecTrace extends BaseView {
     // 最も長い名前に合わせてセル幅を決める（"minIdx" のようなラベルが見切れないように）
     let diagramCellPx = DIAGRAM_MIN_CELL_PX;
     if (showDiagram) {
-      for (const name of subscriptVars) {
+      for (const name of new Set([...subscriptVars, ...pointerNames])) {
         if (arrayVarNames.has(name) || !varSet.has(name)) continue;
         diagramCellPx = Math.max(diagramCellPx, name.length * DIAGRAM_CHAR_PX + 6);
       }

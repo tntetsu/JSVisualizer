@@ -104,3 +104,57 @@ describe('C のメモリの見せ方（pointer・inFrame・embedded・stale）',
     expect(g.nodes[0].rows[0].displayVal).toBe('&a[0]');
   });
 });
+
+// ── 配列のビューの C の見せ方（valueModel の省略できる arrayView・sameArray。ADR-057） ──
+import { arrayVarNamesIn, detectPointerVars, resolveArray, renderArrayGrid } from '../../src/utils/array-grid.js';
+
+/**
+ * C のような値の見せ方：{ at: [箱, 番号] } をポインタとし、箱（配列）は id で同じかを比べる
+ * （C はトレースの時点ごとに値を複製するので、同じ箱が別の JS の配列になる）
+ */
+function cArrayProfile() {
+  return {
+    ...JS,
+    valueModel: {
+      ...JS.valueModel,
+      kind: (v) => (v?.at || v?.ch ? 'string' : JS.valueModel.kind(v)),
+      literal: (v) => (v?.at ? `&a[${v.at[1]}]` : v?.ch ? `'${v.ch}'` : JS.valueModel.literal(v)),
+      arrayView: (v) => (v?.at ? { array: v.at[0], index: v.at[1] } : null),
+      sameArray: (a, b) => a?.id !== undefined && a.id === b?.id,
+    },
+  };
+}
+const box = (id, ...xs) => Object.assign([...xs], { id });
+
+describe('配列のビュー：配列の中を指すポインタ（arrayView・sameArray。ADR-057）', () => {
+  test('JS のプロファイルは持たない（値が配列の変数だけ。従来どおり）', () => {
+    const arr = [3, 1];
+    const envs = [new Map([['arr', arr], ['p', { at: [arr, 0] }], ['i', 0]])];
+    expect([...arrayVarNamesIn(envs)]).toEqual(['arr']);
+    expect(resolveArray({ at: [arr, 0] })).toBeUndefined();
+    expect([...detectPointerVars(envs[0], arr, new Set(['i']), new Set(['arr']))]).toEqual([['i', 0]]);
+  });
+
+  test('いつも先頭を指す変数は配列として描く。途中を指したことのある変数は印にする', () => {
+    setLanguage(cArrayProfile());
+    const a1 = box(7, 10, 20, 30), a2 = box(7, 10, 20, 99);   // 同じ箱（id 7）の 2 つの時点の複製
+    const envs = [
+      new Map([['a', { at: [a1, 0] }], ['p', { at: [a1, 0] }]]),
+      new Map([['a', { at: [a2, 0] }], ['p', { at: [a2, 2] }]]),
+    ];
+    const names = arrayVarNamesIn(envs);
+    expect([...names]).toEqual(['a']);
+    expect(resolveArray(envs[1].get('a'))).toBe(a2);
+    // p は、別の時点の複製の箱でも、同じ箱（id）なら印になる。添字に使われていなくてもよい
+    expect([...detectPointerVars(envs[1], a1, new Set(), names)]).toEqual([['p', 2]]);
+    // 別の箱を指すポインタは印にしない
+    expect(detectPointerVars(new Map([['q', { at: [box(8, 1, 2, 3), 1] }]]), a1, new Set(), names).size).toBe(0);
+  });
+
+  test('マス目：文字列でない 1 つの値（C の char）は言語の書き方で書く', () => {
+    setLanguage(cArrayProfile());
+    const html = renderArrayGrid({ arrName: 's', arr: [{ ch: 'c' }, 'x'], cellPx: 40 });
+    expect(html).toMatch(/>('|&#39;)c('|&#39;)</);
+    expect(html).toContain('>x<');
+  });
+});

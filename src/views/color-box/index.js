@@ -10,8 +10,8 @@
 
 import { vm, isObjectLike, wrapItems } from '../../utils/value-model.js';
 import { BaseView }                                   from '../base-view.js';
-import { flattenEnv, BUILTIN_NAMES, esc }              from '../../utils/format.js';
-import { computeSubscriptVars, detectPointerVars, renderArrayGrid } from '../../utils/array-grid.js';
+import { flattenEnv, esc }                             from '../../utils/format.js';
+import { arrayVarNamesIn, computeSubscriptVars, detectPointerVars, renderArrayGrid, resolveArray } from '../../utils/array-grid.js';
 import { t }                                          from '../../i18n.js';
 
 /** 幅見積り用の1文字あたりの概算ピクセル幅（monospace、OBJ_FONT に対応） */
@@ -43,16 +43,10 @@ function formatObjectPlain(v) {
 export class Arrays extends BaseView {
   static hasContent(builder) {
     if (!builder) return false;
-    for (const idx of builder.getHumanStepList()) {
-      const ev = builder.trace[idx];
-      if (!ev?.env) continue;
-      for (const scope of ev.env) {
-        for (const [k, v] of Object.entries(scope)) {
-          if (!BUILTIN_NAMES.has(k) && Array.isArray(v)) return true;
-        }
-      }
-    }
-    return false;
+    // 配列として見せる変数があるか（C の malloc の領域を指すポインタも。ADR-057）
+    // （スコープごとに調べる。内側の同じ名前に隠れた配列も数える）
+    const scopes = builder.getHumanStepList().flatMap(idx => builder.trace[idx]?.env ?? []).map(sc => new Map(Object.entries(sc ?? {})));
+    return arrayVarNamesIn(scopes).size > 0;
   }
 
   /** @type {HTMLElement|null} */
@@ -77,6 +71,9 @@ export class Arrays extends BaseView {
    * ポインタとして表示しない。
    */
   #subscriptVars = new Set();
+
+  /** 配列として見せる変数の名前（arrayVarNamesIn。ポインタの印の候補から除く） */
+  #arrayVarNames = new Set();
 
   /** 最後に描画した変数値マップ */
   #lastVars = null;
@@ -137,13 +134,15 @@ export class Arrays extends BaseView {
     // ソース中で `identifier[varName` の形（配列添字位置）に登場する識別子を収集する。
     this.#subscriptVars = computeSubscriptVars(this.#builder.source ?? '');
 
+    const envs = humanSteps.map(si => trace[si]).filter(ev => ev?.env).map(ev => flattenEnv(ev.env));
+    // 配列として見せる変数（値が配列か、いつも配列の先頭を指すポインタ。ADR-057）
+    const arrayVarNames = arrayVarNamesIn(envs);
+
     // 第1パス: 配列変数と最大絶対値・オブジェクト要素の最大表示文字数を収集
-    for (const si of humanSteps) {
-      const ev = trace[si];
-      if (!ev?.env) continue;
-      const vars = flattenEnv(ev.env);
-      for (const [name, val] of vars) {
-        if (BUILTIN_NAMES.has(name)) continue;
+    for (const vars of envs) {
+      for (const [name, raw] of vars) {
+        if (!arrayVarNames.has(name)) continue;
+        const val = resolveArray(raw);
         if (!Array.isArray(val)) continue;
         const m = metaMap.get(name) ?? { maxVal: 0, maxWidth: 0, maxGridHeight: 0, maxObjectTextLen: 0, hasUndefined: false };
         for (let i = 0; i < val.length; i++) {
@@ -159,26 +158,20 @@ export class Arrays extends BaseView {
       }
     }
 
-    const arrayVarNames = new Set(metaMap.keys());
+    this.#arrayVarNames = arrayVarNames;
 
     // 第2パス: 各ステップでの表示サイズを計算し最大値を確定
-    for (const si of humanSteps) {
-      const ev = trace[si];
-      if (!ev?.env) continue;
-      const vars = flattenEnv(ev.env);
-      for (const [arrName, arr] of vars) {
+    for (const vars of envs) {
+      for (const [arrName, raw] of vars) {
         if (!metaMap.has(arrName)) continue;
+        const arr = resolveArray(raw);
         if (!Array.isArray(arr) || arr.length === 0) continue;
         const len  = arr.length;
         const CELL = this.#cellWidth(len, metaMap.get(arrName).maxObjectTextLen);
         const IDX_H = Math.round(CELL * 0.55);
         const PTR_H = Math.round(CELL * 0.65);
-        let ptrCount = 0;
-        for (const [name, val] of vars) {
-          if (BUILTIN_NAMES.has(name) || arrayVarNames.has(name)) continue;
-          if (!this.#subscriptVars.has(name)) continue;
-          if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val < len) ptrCount++;
-        }
+        // 印の行の数（添字の変数と、配列の中を指すポインタ。描くときと同じ判定）
+        const ptrCount = detectPointerVars(vars, arr, this.#subscriptVars, arrayVarNames).size;
         const m = metaMap.get(arrName);
         m.maxWidth      = Math.max(m.maxWidth,      len * CELL);
         m.maxGridHeight = Math.max(m.maxGridHeight, IDX_H + CELL + ptrCount * PTR_H);
@@ -241,12 +234,12 @@ export class Arrays extends BaseView {
     if (!this.#boxAreaEl || this.#selectedArrays.size === 0) return;
 
     // 全配列変数名のセット（ポインタ候補から除外するため）
-    const arrayVarNames = new Set(this.#allArrayVars.map(m => m.name));
+    const arrayVarNames = this.#arrayVarNames;
 
     let html = '';
     for (const arrName of this.#selectedArrays) {
       const meta = this.#allArrayVars.find(m => m.name === arrName);
-      const arr  = vars.get(arrName);
+      const arr  = resolveArray(vars.get(arrName));
       const ptrByName = detectPointerVars(vars, arr, this.#subscriptVars, arrayVarNames);
       const hasObjects = (meta?.maxObjectTextLen ?? 0) > 0;
       const CELL = this.#cellWidth(Array.isArray(arr) ? arr.length : 0, meta?.maxObjectTextLen ?? 0);
