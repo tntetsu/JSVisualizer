@@ -55,6 +55,9 @@
  *   Java の String：同じリテラルは同じ箱、new String(…) は別の箱になり、== の違いが見える）。箱の見出しは label(v)
  * @property {boolean} [padMapping]  mapping・object のかっこの内側に空白を入れる書き方の箇所で、空白を入れるか（既定 true。
  *   JS: { a: 1 }、Python: {'a': 1}）。utils/value-model.js の wrapItems() が使う
+ * @property {(event: object) => any[]} [unreachable]  変数から指されていないが、メモリのビューのヒープの側に描く値（省略できる。
+ *   C：プログラムの終わりの、解放し忘れた malloc の領域。ADR-056 の追記）
+ * @property {(v: any) => boolean} [leaked]  解放し忘れた箱か（メモリのビューで色を付けて描く。省略できる）
  * @property {(v: any) => string|null} [emptyText]  要素が 0 個のときの書き方（かっこを並べた形と違う場合だけ。Python の set → set()）
  * @property {(v: any, count: number) => boolean} [trailingComma]  要素を count 個すべて並べたとき、最後にコンマを付けるか（Python の 1 要素の tuple → (1,)）
  */

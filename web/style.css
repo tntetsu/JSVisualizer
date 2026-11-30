@@ -3088,6 +3088,15 @@ body {
   border-style: dashed;
 }
 
+/* C の解放し忘れた領域（プログラムの終わり。言語プロファイルの leaked。ADR-056 の追記） */
+.mv-heap-obj--leaked {
+  border: 2px solid #d97706;
+}
+
+.mv-heap-obj--leaked .mv-heap-title {
+  color: #b45309;
+}
+
 /* ── ObjectGraph (.og-*) ────────────────────────────────────────────────── */
 
 .og-wrap {

@@ -249,6 +249,8 @@ export class DebuggerAdapter extends EventTarget {
       cursor:        this.#dbg.cursor,
       totalSteps:    this.#dbg.trace.length,
       event:         ev,
+      // 変数を取り出したイベント（実行が終わると event は null だが、変数は最後のイベントのもの。ADR-056 の追記）
+      snapshotEvent: snap,
       variables,
       scopes:        snap?.env ?? [],
       callStack:     ev ? this.#dbg.getCallStack() : snap?.callStack ?? [],

@@ -50,6 +50,10 @@ const drawnInFrame = (v) => !!vm().inFrame?.(v);
 const drawnInside = (v) => !!vm().embedded?.(v);
 /** 解放した・スコープが終わった箱か（薄く描く） */
 const isStale = (v) => !!vm().stale?.(v);
+/** どこからも指されていないが描く箱（C の解放し忘れた malloc の領域。プログラムの終わり）。持たなければ [] */
+const unreachableOf = (event) => vm().unreachable?.(event) ?? [];
+/** 解放し忘れた箱か（色を付けて描く） */
+const isLeaked = (v) => !!vm().leaked?.(v);
 
 /** 矢印の先を示す属性（箱の全体：data-ref-heap、箱の中のマス：data-ref-cell、変数：data-ref-var） */
 function pointerAttrs(p, refMap) {
@@ -71,9 +75,10 @@ function heapLabel(v) {
  * ref が WeakMap のキーとして機能するのでオブジェクトの同一性を正確に追跡できる。
  *
  * @param {Object[]} scopes  ev.env（env[0] = 最内スコープ）
+ * @param {any[]} [extra]  変数から指されていないが描く値（言語プロファイルの unreachable。C の解放し忘れ）
  * @returns {{ heap: Object[], refMap: WeakMap }}
  */
-export function buildHeap(scopes) {
+export function buildHeap(scopes, extra = []) {
   const heap   = [];
   const refMap = new WeakMap(); // object reference → heapId
 
@@ -114,6 +119,7 @@ export function buildHeap(scopes) {
       if (p?.target) register(p.target);
     }
   }
+  for (const v of extra) register(v);
 
   return { heap, refMap };
 }
@@ -189,8 +195,9 @@ export class MemoryView extends BaseView {
 
     const { scopes, callStack, changedVars, frameEnvs, globalBlockVars } = state;
     const changed = new Set(changedVars ?? []);
+    const extra = unreachableOf(state.snapshotEvent ?? state.event);
 
-    if (!scopes || scopes.length === 0) {
+    if ((!scopes || scopes.length === 0) && extra.length === 0) {
       this.#stackEl.innerHTML = '<p class="placeholder">—</p>';
       this.#heapEl.innerHTML  = '<p class="placeholder">—</p>';
       this.#clearArrows();
@@ -199,11 +206,12 @@ export class MemoryView extends BaseView {
 
     // 呼び出し元のフレームだけが持つ配列・オブジェクトもヒープに載せる（ADR-049）。
     // JSInterpreter が同じ値を同じクローンで記録するので、共有している値は 1 つのヒープ要素になる
-    const { heap, refMap } = buildHeap([...scopes, ...(frameEnvs ?? []), globalBlockVars ?? {}]);
+    const { heap, refMap } = buildHeap([...(scopes ?? []), ...(frameEnvs ?? []), globalBlockVars ?? {}], extra);
 
     this.#inline = new Set();
     this.#refMap = refMap;
-    this.#renderStack(scopes, callStack ?? [], changed, refMap, heap, frameEnvs ?? [], globalBlockVars ?? {});
+    if (!scopes || scopes.length === 0) this.#stackEl.innerHTML = '<p class="placeholder">—</p>';
+    else this.#renderStack(scopes, callStack ?? [], changed, refMap, heap, frameEnvs ?? [], globalBlockVars ?? {});
     this.#renderHeap(heap);
 
     // DOM が確定してから矢印を描画
@@ -352,7 +360,7 @@ export class MemoryView extends BaseView {
       // C：フレームの中に描いた箱と、ほかの箱の中に描く箱は、ヒープの側に出さない
       const shown = heap.filter(item => !this.#inline.has(item.id) && !this.#isInside(item, heap));
       for (const item of shown) {
-        html += `<div class="mv-heap-obj${isStale(item.ref) ? ' mv-heap-obj--stale' : ''}" data-heap-id="${item.id}">
+        html += `<div class="mv-heap-obj${isStale(item.ref) ? ' mv-heap-obj--stale' : ''}${isLeaked(item.ref) ? ' mv-heap-obj--leaked' : ''}" data-heap-id="${item.id}">
         <div class="mv-heap-title">#${item.id} ${esc(item.label)}</div>
         <div class="mv-heap-cells">${this.#cellsHtml(item, heap, this.#refMap)}</div></div>`;
       }
