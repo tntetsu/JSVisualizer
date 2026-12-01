@@ -1144,6 +1144,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
+  flex-shrink: 0;   /* 入り切らないときは縮まず、.xev-wrap がスクロールする（縮むと表の中身が切れていた。ADR-058） */
 }
 
 .xev-section--hidden { display: none; }
