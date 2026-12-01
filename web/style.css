@@ -3070,6 +3070,23 @@ body {
   white-space: nowrap;
 }
 
+/* 派生クラスの箱の、フィールドのまとまり（基底クラスから受け継いだもの・自分のもの。言語プロファイルの fieldGroups。ADR-056 の追記） */
+.mv-field-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px 1px 3px;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+}
+.mv-field-group-label {
+  font-size: 10px;
+  font-style: italic;
+  color: var(--text-muted);
+  margin-right: 1px;
+}
+
 .mv-inline-box {
   display: inline-flex;
   flex-wrap: wrap;

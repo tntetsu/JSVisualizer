@@ -61,3 +61,16 @@ CppVisualizer の `scripts/check-siblings.mjs --all`（CppVisualizer の HAR-015
 
 - **決定**：言語プロファイルの値の見せ方に、省略できる関数 `heapOrder(v)`（箱を並べる鍵の数。なければ `null`）を足す。持つ言語では、`buildHeap` が見つけ終えた箱を鍵の順に並べ、番号（`id`・マスの `heapId`・`refMap`）を振り直す。鍵のない箱は、鍵のある箱のあとに見つけた順で置く。C は確保した順の番号（`__c.id`）を返し、`#0` が最初に確保した箱になる。持たない言語（JS・Python・Java）は見つけた順のまま
 - **確かめ方**：`tests/utils/language-hooks.test.js`（持つ・持たない・鍵のない箱。直す前の `buildHeap` で失敗する）、CppVisualizer の `tests/ui-memory.test.js`（`19_linked_list` で `#0` が `value: 1`）、JS・Python・Java の画面が変わらないこと（CppVisualizer の `check-siblings.mjs --all`）
+
+## 追記（2026-12-01）：派生クラスの箱のフィールドのまとまり（CppVisualizer の台帳 XR-008）
+
+C++ の派生クラスのオブジェクトは、基底クラスのフィールドと自分のフィールドを平らに並べて持つ。メモリのビューの箱も区別せずに並べていたので、どのフィールドが基底クラスから受け継いだものか分からなかった（gdb は `{<Animal> = {name = "Tama"}, lives = 9}` と入れ子にして見せる）。
+
+```text
+class Cat : public Animal { int lives; … };   Cat c("Tama");
+表示される：Cat c の箱が  [Animal  name: "Tama"]  [Cat  lives: 9]  （クラスの名前を添えた点線の枠）
+基底クラスのないクラス（Animal a）・C の構造体は、これまでどおり枠なし
+```
+
+- **決定**：言語プロファイルの値の見せ方に、省略できる関数 `fieldGroups(v)`（`[{ label, keys }]` か `null`）を足す。持つ言語では、メモリのビューが箱のマス（`#cellsHtml`。フレームの中の箱・ヒープの箱・中に描く箱のどれも）を、まとまりごとに `.mv-field-group`（`data-group` にクラスの名前）で囲み、`.mv-field-group-label` にクラスの名前を書く。マスの印（`data-cell-key`）は変えないので、矢印の先は変わらない。持たない言語（JS・Python・Java）は従来どおり
+- **確かめ方**：CppVisualizer の `tests/ui-memory.test.js`（`41_inheritance` の `Cat c`・`Dog d`・`Animal a`・ヒープの `new Cat`）と `tests/adr-examples.test.js`（ADR-011 例 12）。どちらも直す前のコードで失敗することを確かめた。JS・Python・Java の画面が変わらないこと（`check-siblings.mjs --all`）

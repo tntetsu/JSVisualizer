@@ -54,6 +54,8 @@ const isStale = (v) => !!vm().stale?.(v);
 const unreachableOf = (event) => vm().unreachable?.(event) ?? [];
 /** 解放し忘れた箱か（色を付けて描く） */
 const isLeaked = (v) => !!vm().leaked?.(v);
+/** 箱のフィールドのまとまり（C++ の派生クラス：[{ label: 'Animal', keys: ['name'] }, …]）。持たなければ null（CppVisualizer の台帳 XR-008） */
+const fieldGroupsOf = (v) => vm().fieldGroups?.(v) ?? null;
 /** ヒープの箱を並べる鍵（C：確保した順の番号）。持たなければ null（見つけた順のまま。CppVisualizer の台帳 XR-006） */
 const heapOrderOf = (v) => vm().heapOrder?.(v) ?? null;
 
@@ -343,7 +345,10 @@ export class MemoryView extends BaseView {
   #cellsHtml(item, heap, refMap) {
     let html = '';
     if (item.scalar) return `<span class="mv-heap-cell"><span class="mv-cell-val">${fmtPrimFull(item.ref)}</span></span>`;
+    const groups = fieldGroupsOf(item.ref);
+    const byKey = new Map();   // まとまりで囲むときの、キーごとのマス
     for (const { key, val, heapId } of item.entries) {
+      if (groups) html = '';
       const k = esc(String(key));
       const keyHtml = `<span class="mv-cell-key">${k}</span><span class="mv-cell-sep">:</span>`;
       const ptr = pointerOf(val);
@@ -357,6 +362,17 @@ export class MemoryView extends BaseView {
       } else {
         html += `<span class="mv-heap-cell" data-cell-key="${k}">${keyHtml}<span class="mv-cell-val">${fmtPrim(val)}</span></span>`;
       }
+      if (groups) byKey.set(String(key), html);
+    }
+    if (groups) {
+      // フィールドのまとまり（基底クラスから受け継いだもの・自分のもの）を薄い枠で囲み、クラスの名前を添える。マスの印（data-cell-key）は変えない
+      html = '';
+      const used = new Set();
+      for (const g of groups) {
+        const cells = g.keys.filter(k => byKey.has(String(k))).map(k => { used.add(String(k)); return byKey.get(String(k)); }).join('');
+        if (cells) html += `<span class="mv-field-group" data-group="${esc(g.label)}"><span class="mv-field-group-label">${esc(g.label)}</span>${cells}</span>`;
+      }
+      for (const [k, cell] of byKey) if (!used.has(k)) html += cell;
     }
     const seqLen = item.ref && vm().kind(item.ref) === 'sequence' ? vm().length(item.ref) : 0;
     if (seqLen > 24) html += `<span class="mv-heap-overflow">+${seqLen - 24}…</span>`;
