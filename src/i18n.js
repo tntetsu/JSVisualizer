@@ -49,6 +49,7 @@ const STRINGS = {
     'controlflow-global':    '◀▶ グローバル',
     // ── MemoryView ビュー ──────────────────────────────────────
     'memoryview-empty':      'オブジェクトなし',
+    'memoryview-section-static': 'Static',   // C の文字列リテラルの小見出し（Stack・Heap と同じく英語。ADR-056 の追記）
     // ── ScopeView / CallStackView（非アクティブタブ） ───────────
     'view-waiting':          '実行待ち',
     'scopeview-empty':       'スコープなし',
@@ -104,6 +105,7 @@ const STRINGS = {
     'timeline-empty':        'No numeric variables found',
     'controlflow-global':    '◀▶ Global',
     'memoryview-empty':      'No objects',
+    'memoryview-section-static': 'Static',
     'view-waiting':          'Waiting to run',
     'scopeview-empty':       'No scope',
     'scopeview-no-vars':     '(no variables)',

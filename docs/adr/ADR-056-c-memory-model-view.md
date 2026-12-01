@@ -74,3 +74,15 @@ class Cat : public Animal { int lives; … };   Cat c("Tama");
 
 - **決定**：言語プロファイルの値の見せ方に、省略できる関数 `fieldGroups(v)`（`[{ label, keys }]` か `null`）を足す。持つ言語では、メモリのビューが箱のマス（`#cellsHtml`。フレームの中の箱・ヒープの箱・中に描く箱のどれも）を、まとまりごとに `.mv-field-group`（`data-group` にクラスの名前）で囲み、`.mv-field-group-label` にクラスの名前を書く。マスの印（`data-cell-key`）は変えないので、矢印の先は変わらない。持たない言語（JS・Python・Java）は従来どおり
 - **確かめ方**：CppVisualizer の `tests/ui-memory.test.js`（`41_inheritance` の `Cat c`・`Dog d`・`Animal a`・ヒープの `new Cat`）と `tests/adr-examples.test.js`（ADR-011 例 12）。どちらも直す前のコードで失敗することを確かめた。JS・Python・Java の画面が変わらないこと（`check-siblings.mjs --all`）
+
+## 追記（2026-12-01）：文字列リテラルを Static の小見出しの下に（CppVisualizer の台帳 XR-003）
+
+C の文字列リテラルは静的な領域にあり、ヒープではないが、`malloc` の領域と同じ HEAP の欄に描いていた。
+
+```text
+const char *msg = "hi";   int *a = malloc(sizeof(int) * 2);
+表示される：右の欄の Heap に malloc int [2]、その下の小見出し Static に string literal char [3]
+```
+
+- **決定**：言語プロファイルの値の見せ方に、省略できる関数 `heapSection(v)`（区分の名前か `null`）を足す。持つ言語では、メモリのビューが、区分のある箱を HEAP の箱のあとに、区分の小見出し（`.mv-heap-section-title`。文言は `memoryview-section-<区分>`。C は `static` → `Static`）の下の `.mv-heap-section` に描く。欄を 3 つにすると幅が狭くなるので、右の欄の中で分ける。箱の番号・矢印の先は変わらない。持たない言語（JS・Python・Java）は従来どおり
+- **確かめ方**：CppVisualizer の `tests/ui-memory.test.js`（直す前の画面で失敗することを確かめた）、JS・Python・Java の画面が変わらないこと（`check-siblings.mjs --all`）

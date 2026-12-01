@@ -56,6 +56,8 @@ const unreachableOf = (event) => vm().unreachable?.(event) ?? [];
 const isLeaked = (v) => !!vm().leaked?.(v);
 /** 箱のフィールドのまとまり（C++ の派生クラス：[{ label: 'Animal', keys: ['name'] }, …]）。持たなければ null（CppVisualizer の台帳 XR-008） */
 const fieldGroupsOf = (v) => vm().fieldGroups?.(v) ?? null;
+/** 箱を HEAP でなく、別の小見出しの下に描く区分（C の文字列リテラル：'static'）。持たなければ null（CppVisualizer の台帳 XR-003） */
+const heapSectionOf = (v) => vm().heapSection?.(v) ?? null;
 /** ヒープの箱を並べる鍵（C：確保した順の番号）。持たなければ null（見つけた順のまま。CppVisualizer の台帳 XR-006） */
 const heapOrderOf = (v) => vm().heapOrder?.(v) ?? null;
 
@@ -391,10 +393,20 @@ export class MemoryView extends BaseView {
     if (cMemory()) {
       // C：フレームの中に描いた箱と、ほかの箱の中に描く箱は、ヒープの側に出さない
       const shown = heap.filter(item => !this.#inline.has(item.id) && !this.#isInside(item, heap));
-      for (const item of shown) {
-        html += `<div class="mv-heap-obj${isStale(item.ref) ? ' mv-heap-obj--stale' : ''}${isLeaked(item.ref) ? ' mv-heap-obj--leaked' : ''}" data-heap-id="${item.id}">
+      const box = (item) => `<div class="mv-heap-obj${isStale(item.ref) ? ' mv-heap-obj--stale' : ''}${isLeaked(item.ref) ? ' mv-heap-obj--leaked' : ''}" data-heap-id="${item.id}">
         <div class="mv-heap-title">#${item.id} ${esc(item.label)}</div>
         <div class="mv-heap-cells">${this.#cellsHtml(item, heap, this.#refMap)}</div></div>`;
+      // 言語プロファイルが区分（heapSection）を返す箱は、HEAP の箱のあとに、区分の小見出しの下に描く
+      // （C の文字列リテラルは静的な領域にあり、ヒープではない。ADR-056 の追記）
+      const sections = new Map();
+      for (const item of shown) {
+        const sec = heapSectionOf(item.ref);
+        if (sec) { if (!sections.has(sec)) sections.set(sec, []); sections.get(sec).push(item); }
+        else html += box(item);
+      }
+      for (const [sec, items] of sections) {
+        html += `<div class="mv-panel-title mv-heap-section-title" data-section="${esc(sec)}">${esc(t(`memoryview-section-${sec}`))}</div>`;
+        html += `<div class="mv-heap-section" data-section="${esc(sec)}">${items.map(box).join('')}</div>`;
       }
       this.#heapEl.innerHTML = html || `<p class="placeholder">${esc(t('memoryview-empty'))}</p>`;
       return;

@@ -3000,6 +3000,18 @@ body {
   gap: 8px;
 }
 
+/* HEAP の欄の中の区分（C の文字列リテラルの Static。ADR-056 の追記） */
+.mv-heap-section-title {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.mv-heap-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .mv-heap-obj {
   border: 1.5px solid var(--border);
   border-radius: 5px;
