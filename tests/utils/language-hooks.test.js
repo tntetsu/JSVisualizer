@@ -94,6 +94,34 @@ describe('C のメモリの見せ方（pointer・inFrame・embedded・stale）',
     expect(heap[0].entries[0].heapId).toBeNull();   // ポインタはマスの値（箱の子ではない）
   });
 
+  test('メモリのビュー：heapOrder を持つ言語は、箱を鍵の順に並べて番号を振り直す（C：確保した順。ADR-056 の追記）', () => {
+    // 連結リスト：変数 cur が最後のノードを指していて、見つけた順は c → a → b になる
+    const c = { box: [3], serial: 30 };
+    const b = { box: [2, { ptr: c, key: 0 }], serial: 20 };
+    const a = { box: [1, { ptr: b, key: 0 }], serial: 10 };
+    const scopes = [{ cur: { ptr: c, key: 0 } }, { head: { ptr: a, key: 0 } }];
+    setLanguage(cLikeProfile());
+    expect(buildHeap(scopes).heap.map(h => h.ref)).toEqual([c, a, b]);   // 持たなければ、見つけた順のまま
+    const p = cLikeProfile();
+    setLanguage({ ...p, valueModel: { ...p.valueModel, heapOrder: (v) => v.serial ?? null } });
+    const { heap, refMap } = buildHeap(scopes);
+    expect(heap.map(h => h.ref)).toEqual([a, b, c]);
+    expect(heap.map(h => h.id)).toEqual([0, 1, 2]);
+    expect([a, b, c].map(x => refMap.get(x))).toEqual([0, 1, 2]);
+  });
+
+  test('メモリのビュー：heapOrder の鍵のない箱は、鍵のある箱のあとに見つけた順で置き、中の箱の番号も振り直す', () => {
+    const inner = { box: [7] };
+    const outer = { box: [inner], serial: 5 };
+    const loose = { box: [8] };
+    const p = cLikeProfile();
+    setLanguage({ ...p, valueModel: { ...p.valueModel, heapOrder: (v) => v.serial ?? null, embedded: () => false } });
+    const { heap, refMap } = buildHeap([{ x: { ptr: loose, key: 0 } }, { y: { ptr: outer, key: 0 } }]);
+    expect(heap.map(h => h.ref)).toEqual([outer, loose, inner]);
+    expect(heap[0].entries[0].heapId).toBe(refMap.get(inner));
+    expect(refMap.get(inner)).toBe(2);
+  });
+
   test('オブジェクトのビュー：ポインタを、指す箱への辺にする', () => {
     setLanguage(cLikeProfile());
     const b = { box: [9] };

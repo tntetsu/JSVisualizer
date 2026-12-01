@@ -54,3 +54,10 @@ C 版で、プログラムが終わった時点に、解放し忘れた `malloc`
 ### 変わらないことの確認
 
 CppVisualizer の `scripts/check-siblings.mjs --all`（CppVisualizer の HAR-015 で、表示が落ち着くまで待つ取り込みにした）で、変更前（`multilang-2026.11.27`）と変更後のビルドを比べ、すべて一致：JS 版 組み込みサンプル 21 本・記事の題材 28 本（止まらない再帰で、止まるステップ数が実行のたびに変わる `06-power-nobase.json` を除く）3,479 件、Python 版 27 本・1,917 件、Java 版 30 本・2,130 件。
+
+## 追記（2026-12-01）：HEAP の箱の番号（CppVisualizer の台帳 XR-006）
+
+メモリのビューの HEAP の箱の見出しの `#0`・`#1`… は、ビューが変数から箱を見つけた順に振っていた（`buildHeap`）。C の連結リストでは、内側のスコープの `cur` が指す最後のノードが `#0` になり、C を学ぶ人は「確保した順番」と読みやすい（CppVisualizer のマニュアルには「確保した順番ではありません」と断っていた）。
+
+- **決定**：言語プロファイルの値の見せ方に、省略できる関数 `heapOrder(v)`（箱を並べる鍵の数。なければ `null`）を足す。持つ言語では、`buildHeap` が見つけ終えた箱を鍵の順に並べ、番号（`id`・マスの `heapId`・`refMap`）を振り直す。鍵のない箱は、鍵のある箱のあとに見つけた順で置く。C は確保した順の番号（`__c.id`）を返し、`#0` が最初に確保した箱になる。持たない言語（JS・Python・Java）は見つけた順のまま
+- **確かめ方**：`tests/utils/language-hooks.test.js`（持つ・持たない・鍵のない箱。直す前の `buildHeap` で失敗する）、CppVisualizer の `tests/ui-memory.test.js`（`19_linked_list` で `#0` が `value: 1`）、JS・Python・Java の画面が変わらないこと（CppVisualizer の `check-siblings.mjs --all`）

@@ -54,6 +54,8 @@ const isStale = (v) => !!vm().stale?.(v);
 const unreachableOf = (event) => vm().unreachable?.(event) ?? [];
 /** 解放し忘れた箱か（色を付けて描く） */
 const isLeaked = (v) => !!vm().leaked?.(v);
+/** ヒープの箱を並べる鍵（C：確保した順の番号）。持たなければ null（見つけた順のまま。CppVisualizer の台帳 XR-006） */
+const heapOrderOf = (v) => vm().heapOrder?.(v) ?? null;
 
 /** 矢印の先を示す属性（箱の全体：data-ref-heap、箱の中のマス：data-ref-cell、変数：data-ref-var） */
 function pointerAttrs(p, refMap) {
@@ -120,6 +122,20 @@ export function buildHeap(scopes, extra = []) {
     }
   }
   for (const v of extra) register(v);
+
+  // 言語プロファイルが箱の並べ方（heapOrder）を持てば、鍵の順に並べて番号を振り直す（C：#0 が最初に確保した箱）。
+  // 鍵のない箱は、鍵のある箱のあとに、見つけた順で置く。持たない言語（JS・Python・Java）は、見つけた順のまま
+  if (typeof vm().heapOrder === 'function' && heap.length > 1) {
+    const key = (e) => { const k = heapOrderOf(e.ref); return typeof k === 'number' ? k : Infinity; };
+    const sorted = heap.map((e, i) => ({ e, i, k: key(e) })).sort((a, b) => a.k - b.k || a.i - b.i).map(x => x.e);
+    const newId = new Map(sorted.map((e, i) => [e.id, i]));
+    for (const e of sorted) {
+      e.id = newId.get(e.id);
+      for (const en of e.entries) if (en.heapId !== null && en.heapId !== undefined) en.heapId = newId.get(en.heapId);
+      refMap.set(e.ref, e.id);
+    }
+    heap.splice(0, heap.length, ...sorted);
+  }
 
   return { heap, refMap };
 }
