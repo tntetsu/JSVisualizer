@@ -31,3 +31,10 @@
 
 - JS 版・Python 版・Java 版の画面が変わらないこと：CppVisualizer の `scripts/check-siblings.mjs --all`
 - `tests/utils/language-hooks.test.js`：JS のプロファイルでは従来どおり、C のような見せ方では先頭を指す変数を配列に・途中を指す変数を印に・別の時点の複製でも同じ箱なら印に、`char` の書き方
+
+## 追記（2026-12-01）：構造体の配列のマスの幅（CppVisualizer の台帳 XR-007）
+
+C 版の `11_sort_structs`・`33_struct` の配列タブで、構造体の要素のマスが 1 つ 450px ほどの正方形になり、画面に収まらなかった。マスの幅は要素の文字数から見積もる（`#cellWidth`）。見積もり（`formatObjectPlain`）は入れ子をすべてたどり、構造体の中の `char name[8]` を 1 文字ずつ数えていた。マスに描く `formatValue()` は、入れ子を `{…}` と省き（`Student{name: {…}, score: 82}`）、項目を 4 つ・要素を 8 つまでにする。
+
+- **決定**：見積もりを、マスに描く `formatValue()` の HTML から文字だけを取り出した長さにする（`renderedTextLength`）。入れ子のない要素（JS の `{name: 'Alice', score: 90}` など）は、これまでの見積もりと同じ長さになる。入れ子のある要素だけ、描く文字に合わせて狭くなる
+- **確かめ方**：CppVisualizer の `tests/ui-arrays.test.js`（ADR-008 の追記。マスが 260px 未満で、文字がはみ出さない。直す前の画面では 454px で失敗する）。JS・Python・Java の全サンプルと記事の題材の表示が変わらないこと（CppVisualizer の `node scripts/check-siblings.mjs --all`）

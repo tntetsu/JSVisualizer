@@ -8,9 +8,9 @@
  * - チップで複数の配列変数を同時選択可能
  */
 
-import { vm, isObjectLike, wrapItems } from '../../utils/value-model.js';
+import { vm, isObjectLike } from '../../utils/value-model.js';
 import { BaseView }                                   from '../base-view.js';
-import { flattenEnv, esc }                             from '../../utils/format.js';
+import { flattenEnv, esc, formatValue }                from '../../utils/format.js';
 import { arrayVarNamesIn, computeSubscriptVars, detectPointerVars, renderArrayGrid, resolveArray } from '../../utils/array-grid.js';
 import { t }                                          from '../../i18n.js';
 
@@ -22,22 +22,18 @@ const OBJ_CELL_PAD = 14;
 const OBJ_FONT = 10;
 
 /**
- * オブジェクト・配列要素をキー:値のプレーンテキストで整形する（セル幅の見積り用）。
- * 表示自体は formatValue() の色付き HTML を使う。
+ * オブジェクト・配列要素のセルに描く文字の数（セル幅の見積り用）。
+ * セルに描く formatValue() の HTML から文字だけを取り出して数える。入れ子の中身は formatValue() と同じく {…} と省くので、
+ * C の構造体の char name[8] のような中身を 1 文字ずつ数えて、セルが極端に大きくなることがない（CppVisualizer の台帳 XR-007）。
+ * 入れ子のない要素（JS の {name: 'Alice', score: 90} など）は、これまでの見積もり（キー:値をすべて並べた長さ）と同じ
  * @param {any} v
- * @returns {string}
+ * @returns {number}
  */
-function formatObjectPlain(v) {
-  const m = vm();
-  const k = m.kind(v);
-  if (k === 'sequence') {
-    return wrapItems(v, m.entries(v).map(([, x]) => formatObjectPlain(x)));
-  }
-  if (k === 'mapping' || k === 'object' || k === 'function' || k === 'class') {
-    return wrapItems(v, m.entries(v).map(([key, val]) => `${key}: ${formatObjectPlain(val)}`));
-  }
-  if (k === 'none' || k === 'undefined' || k === 'string' || k === 'bool' || k === 'number') return m.literal(v);
-  return String(v);
+function renderedTextLength(v) {
+  return formatValue(v)
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39|#x27);/g, '_')
+    .length;
 }
 
 export class Arrays extends BaseView {
@@ -151,7 +147,7 @@ export class Arrays extends BaseView {
           const num = vm().kind(v) === 'number' ? vm().numberValue(v) : NaN;
           if (isFinite(num)) m.maxVal = Math.max(m.maxVal, Math.abs(num));
           else if (isObjectLike(v)) {
-            m.maxObjectTextLen = Math.max(m.maxObjectTextLen, formatObjectPlain(v).length);
+            m.maxObjectTextLen = Math.max(m.maxObjectTextLen, renderedTextLength(v));
           }
         }
         metaMap.set(name, m);
