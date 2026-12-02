@@ -65,6 +65,9 @@
  *   C はトレースの時点ごとの複製をまたいで比べるため、箱の番号で比べる）
  * @property {(v: any) => string|null} [emptyText]  要素が 0 個のときの書き方（かっこを並べた形と違う場合だけ。Python の set → set()）
  * @property {(v: any, count: number) => boolean} [trailingComma]  要素を count 個すべて並べたとき、最後にコンマを付けるか（Python の 1 要素の tuple → (1,)）
+ * @property {(v: any) => ({target: any[], offset: number, len: number, cap: number}|null)} [slice]  スライスなら、元の配列と
+ *   範囲（省略できる。Go。GoVisualizer の ADR-006）。メモリのビューは、要素の写しの箱を作らず、len・cap・ptr の 3 マスと
+ *   元の配列のマスへの矢印で描き、変数のスライスは元の配列の下に範囲の帯（len までは実線、cap の終わりまでは点線）を描く
  */
 import { javascriptProfile } from './javascript.js';
 

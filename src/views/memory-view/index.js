@@ -60,6 +60,15 @@ const fieldGroupsOf = (v) => vm().fieldGroups?.(v) ?? null;
 const heapSectionOf = (v) => vm().heapSection?.(v) ?? null;
 /** ヒープの箱を並べる鍵（C：確保した順の番号）。持たなければ null（見つけた順のまま。CppVisualizer の台帳 XR-006） */
 const heapOrderOf = (v) => vm().heapOrder?.(v) ?? null;
+/**
+ * スライス（Go）：{ target（元の配列）, offset, len, cap }。持たなければ null（GoVisualizer の ADR-006・台帳 XR-020）。
+ * スライスは要素の写しの箱を作らず、元の配列の箱を指す 3 マス（ptr・len・cap）で描く
+ */
+const sliceOf = (v) => vm().slice?.(v) ?? null;
+/** スライスの ptr が指す先（cap が 0 なら指すマスがないので、箱の見出し） */
+const slicePointer = (sl) => ({ target: sl.target, key: sl.cap > 0 ? sl.offset : null });
+/** 範囲の帯 1 本の高さ（px） */
+const BAND_H = 11;
 
 /** 矢印の先を示す属性（箱の全体：data-ref-heap、箱の中のマス：data-ref-cell、変数：data-ref-var） */
 function pointerAttrs(p, refMap) {
@@ -89,6 +98,11 @@ export function buildHeap(scopes, extra = []) {
   const refMap = new WeakMap(); // object reference → heapId
 
   function register(v, depth = 0) {
+    const sl = sliceOf(v);
+    if (sl) {   // スライス：箱は作らず、元の配列を載せる
+      if (sl.target) register(sl.target, depth);
+      return null;
+    }
     if (!isHeapVal(v)) return null;
     if (refMap.has(v)) return refMap.get(v);
 
@@ -177,6 +191,7 @@ export class MemoryView extends BaseView {
   #rafId      = null;
   #inline     = new Set();   // フレームの中・ほかの箱の中に描くヒープ要素の id（C。ADR-056）
   #refMap     = new WeakMap();
+  #bands      = [];          // 変数のスライスの範囲の帯：{ id（元の配列の箱）, name, offset, len, cap }（Go。ADR-006）
 
   // ── BaseView ──────────────────────────────────────────────────────────────
 
@@ -229,10 +244,12 @@ export class MemoryView extends BaseView {
     const { heap, refMap } = buildHeap([...(scopes ?? []), ...(frameEnvs ?? []), globalBlockVars ?? {}], extra);
 
     this.#inline = new Set();
+    this.#bands = [];
     this.#refMap = refMap;
     if (!scopes || scopes.length === 0) this.#stackEl.innerHTML = '<p class="placeholder">—</p>';
     else this.#renderStack(scopes, callStack ?? [], changed, refMap, heap, frameEnvs ?? [], globalBlockVars ?? {});
     this.#renderHeap(heap);
+    this.#reserveBandSpace();
 
     // DOM が確定してから矢印を描画
     if (this.#rafId) cancelAnimationFrame(this.#rafId);
@@ -290,6 +307,16 @@ export class MemoryView extends BaseView {
           // C：変数の行に、矢印の先として探せる印（フレームの呼び出しの番号と名前）を付ける
           const varKey = esc(`${frame?.callId ?? 'global'}|${name}`);
           const nameHtml = `<span class="mv-var-name">${varTypeHtml(name, frame, cs, 'mv-var-type')}${esc(name)}</span>`;
+          const sl = sliceOf(val);
+          if (sl) {
+            // スライス（Go）：len・cap・ptr の 3 マス（ptr を右端に。右へ出る矢印が len・cap を横切らない）。ptr から元の配列のマスへ矢印、元の配列の下に範囲の帯（ADR-006）
+            if (sl.target && refMap.has(sl.target)) this.#bands.push({ id: refMap.get(sl.target), name, offset: sl.offset, len: sl.len, cap: sl.cap });
+            html += `<div class="mv-var-row mv-var-row--slice${changedCls}" data-var="${varKey}">
+            ${nameHtml}
+            <span class="mv-slice-header"><span class="mv-heap-cell" data-slice-len="${sl.len}"><span class="mv-cell-key">len</span><span class="mv-cell-val">${sl.len}</span></span><span class="mv-heap-cell" data-slice-cap="${sl.cap}"><span class="mv-cell-key">cap</span><span class="mv-cell-val">${sl.cap}</span></span><span class="mv-heap-cell mv-heap-cell--ref mv-slice-ptr"${pointerAttrs(slicePointer(sl), refMap)}><span class="mv-ref-indicator">ptr</span></span></span>
+          </div>`;
+            continue;
+          }
           if (ptr) {
             html += `<div class="mv-var-row${changedCls}" data-var="${varKey}"${pointerAttrs(ptr, refMap)}>
             ${nameHtml}
@@ -354,7 +381,11 @@ export class MemoryView extends BaseView {
       const k = esc(String(key));
       const keyHtml = `<span class="mv-cell-key">${k}</span><span class="mv-cell-sep">:</span>`;
       const ptr = pointerOf(val);
-      if (heapId !== null && heapId !== undefined && drawnInside(val)) {
+      const sl = sliceOf(val);
+      if (sl) {
+        // 箱の中のスライス（Go の [][]int の行・構造体のフィールド）：len・cap を書き、元の配列のマスへ矢印。帯は描かない（ADR-006）
+        html += `<span class="mv-heap-cell mv-heap-cell--ref" data-cell-key="${k}"${pointerAttrs(slicePointer(sl), refMap)}>${keyHtml}<span class="mv-ref-indicator">len ${sl.len} cap ${sl.cap}</span></span>`;
+      } else if (heapId !== null && heapId !== undefined && drawnInside(val)) {
         this.#inline.add(heapId);
         html += `<span class="mv-heap-cell mv-heap-cell--box" data-cell-key="${k}">${keyHtml}<span class="mv-inline-box" data-heap-id="${heapId}">${this.#cellsHtml(heap[heapId], heap, refMap)}</span></span>`;
       } else if (heapId !== null && heapId !== undefined) {
@@ -447,7 +478,63 @@ export class MemoryView extends BaseView {
 
   #clearArrows() {
     if (!this.#svgEl) return;
-    for (const el of this.#svgEl.querySelectorAll('.mv-arrow')) el.remove();
+    for (const el of this.#svgEl.querySelectorAll('.mv-arrow, .mv-slice-band, .mv-slice-label')) el.remove();
+  }
+
+  // ── スライスの範囲の帯（Go。ADR-006） ────────────────────────────────────
+
+  /** 帯を描く元の配列の箱：マスの入れ物（フレームの中の箱はそれ自体、ヒープの箱は .mv-heap-cells） */
+  #bandBox(id) {
+    const box = this.#layoutEl?.querySelector(`[data-heap-id="${id}"]`);
+    if (!box) return null;
+    return box.classList.contains('mv-inline-box') ? box : box.querySelector(':scope > .mv-heap-cells');
+  }
+
+  /** 帯を描く箱の下に、帯の数だけ余白を取る。マスは折り返さない（帯をマスの位置に合わせるため） */
+  #reserveBandSpace() {
+    const count = new Map();
+    for (const b of this.#bands) if (b.cap > 0) count.set(b.id, (count.get(b.id) ?? 0) + 1);
+    for (const [id, n] of count) {
+      const cells = this.#bandBox(id);
+      if (!cells) continue;
+      cells.classList.add('mv-sliced');
+      cells.style.paddingBottom = `${4 + n * BAND_H}px`;
+    }
+  }
+
+  /** 元の配列の下に、変数のスライスごとの帯（offset 番から len までは実線、cap の終わりまでは点線。右に変数の名前） */
+  #drawBands(containerRect) {
+    const row = new Map();   // 箱ごとの、何本目の帯か
+    for (const b of this.#bands) {
+      if (b.cap <= 0) continue;
+      const cells = this.#bandBox(b.id);
+      if (!cells) continue;
+      const k = row.get(b.id) ?? 0;
+      row.set(b.id, k + 1);
+      const cellAt = (i) => [...cells.children].find(c => c.dataset.cellKey === String(i)) ?? null;
+      const keys = [...cells.children].map(c => Number(c.dataset.cellKey)).filter(Number.isInteger);
+      const last = Math.max(...keys);
+      const first = cellAt(b.offset);
+      if (!first) continue;
+      const lenEnd = b.len > 0 ? cellAt(Math.min(b.offset + b.len - 1, last)) : null;
+      const capEnd = cellAt(Math.min(b.offset + b.cap - 1, last));
+      const box = cells.getBoundingClientRect();
+      const pad = parseFloat(cells.style.paddingBottom) || 0;
+      const y = box.bottom - pad + 2 + k * BAND_H + BAND_H / 2 - containerRect.top;
+      const x0 = first.getBoundingClientRect().left - containerRect.left;
+      const xl = lenEnd ? lenEnd.getBoundingClientRect().right - containerRect.left : x0;
+      const xc = capEnd.getBoundingClientRect().right - containerRect.left;
+      const seg = (x1, x2, cls) => {
+        if (x2 <= x1) return;
+        this.#svgEl.appendChild(svgEl('line', { class: cls, x1, y1: y, x2, y2: y, 'data-slice': b.name }));
+      };
+      this.#svgEl.appendChild(svgEl('line', { class: 'mv-slice-band', x1: x0, y1: y - 3, x2: x0, y2: y + 3, 'data-slice': b.name }));
+      seg(x0, xl, 'mv-slice-band');
+      seg(xl, xc, 'mv-slice-band mv-slice-band--cap');
+      const label = svgEl('text', { class: 'mv-slice-label', x: xc + 3, y: y + 3, 'data-slice': b.name });
+      label.textContent = b.name;
+      this.#svgEl.appendChild(label);
+    }
   }
 
   /**
@@ -480,6 +567,7 @@ export class MemoryView extends BaseView {
     // SVG サイズを layout に合わせる
     this.#svgEl.setAttribute('width',  containerRect.width);
     this.#svgEl.setAttribute('height', containerRect.height);
+    this.#drawBands(containerRect);
 
     // スタックとヒープ両方の参照インジケーターからの矢印。
     // 同じ heapId を参照する矢印をグループ化し、終点をタイトル幅内で分散させる

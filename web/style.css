@@ -3127,6 +3127,35 @@ body {
   color: #b45309;
 }
 
+/* Go のスライス：ptr・len・cap の 3 マスと、元の配列の下の範囲の帯（言語プロファイルの slice。GoVisualizer の ADR-006） */
+.mv-slice-header {
+  display: inline-flex;
+  gap: 2px;
+}
+.mv-slice-ptr .mv-ref-indicator {
+  border: none;
+  background: none;
+  padding: 0;
+}
+.mv-sliced {
+  flex-wrap: nowrap;
+}
+.mv-slice-band {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.mv-slice-band--cap {
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+}
+.mv-slice-label {
+  fill: var(--accent);
+  font-family: 'Cascadia Code', 'Fira Code', 'SF Mono', Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+}
+
 /* ── ObjectGraph (.og-*) ────────────────────────────────────────────────── */
 
 .og-wrap {
