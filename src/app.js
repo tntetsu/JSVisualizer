@@ -98,6 +98,8 @@ document.addEventListener('langchange', (e) => {
 
 const adapter    = new DebuggerAdapter();
 const controller = new StepController(adapter);
+// 「この流れだけ進む」（コールスタックのビューの切り替え。GoVisualizer の ADR-008・ADR-009）
+document.addEventListener('flow-follow', (e) => controller.setFlowFilter(e.detail));
 
 // ── 設定パネルの初期化（テーマ切り替えを含む） ────────────────────────────
 new SettingsPanel(btnSettings, settingsPanelEl);
@@ -332,6 +334,8 @@ const inputPanel = getLanguage().supportsInput ? new InputPanel(errorMsg) : null
 function runCode(source) {
   if (!source.trim()) return;
   editor.showError(null);
+  controller.setFlowFilter(null);
+  document.dispatchEvent(new CustomEvent('flow-follow-reset'));
   if (inputPanel) adapter.load(source, { stdin: inputPanel.value });
   else adapter.load(source);
   // 先頭ステップに移動して初期状態を表示

@@ -11,6 +11,7 @@ import { varTypeHtml, globalScopeOptions } from '../../utils/value-model.js';
 import { BaseView }                                            from '../base-view.js';
 import { esc, formatValue, BUILTIN_NAMES, mergeScopesForDisplay, formatFrameLabel } from '../../utils/format.js';
 import { getLanguage }                                         from '../../lang/index.js';
+import { t }                                                   from '../../i18n.js';
 
 export class CallStackView extends BaseView {
   /** @type {HTMLElement|null} */
@@ -18,6 +19,8 @@ export class CallStackView extends BaseView {
   #callstackEl     = null;
   /** @type {import('../../core/debugger-adapter.js').AppState|null} */
   #lastState       = null;
+  /** 「この流れだけ進む」で選んだ流れの番号（null は選んでいない） */
+  #followId        = null;
 
   // ── BaseView ──────────────────────────────────────────────────────────────
 
@@ -39,6 +42,13 @@ export class CallStackView extends BaseView {
       </div>`;
 
     this.#callstackEl = container.querySelector('.sv-callstack');
+    // 「この流れだけ進む」：選んだら StepController に知らせる（app.js が受ける）
+    this.#callstackEl.addEventListener('change', (e) => {
+      if (!e.target.classList?.contains('scv-follow-input')) return;
+      this.#followId = e.target.checked ? Number(e.target.dataset.flow) : null;
+      document.dispatchEvent(new CustomEvent('flow-follow', { detail: this.#followId }));
+    });
+    document.addEventListener('flow-follow-reset', () => { this.#followId = null; });
   }
 
   /** @param {import('../../core/debugger-adapter.js').AppState} state */
@@ -123,7 +133,11 @@ export class CallStackView extends BaseView {
     if (!flows || flows.length < 2) return { running: '', others: '' };
     const label = getLanguage().flowLabel ?? (f => `${f.kind} ${f.id}`);
     const running = flows.find(f => f.id === flow);
-    const runningHtml = `<div class="scv-flow-running">${esc(label(running))} · ${esc(running.name)} · running</div>`;
+    const checked = this.#followId === running.id ? ' checked' : '';
+    const following = this.#followId !== null && this.#followId !== running.id
+      ? ` <span class="scv-frame-badge">${esc(t('flow-follow'))}: ${esc(label(flows.find(f => f.id === this.#followId) ?? { kind: '', id: this.#followId }))}</span>` : '';
+    const runningHtml = `<div class="scv-flow-running">${esc(label(running))} · ${esc(running.name)} · running
+      <label class="scv-follow" title="${esc(t('flow-follow-title'))}"><input type="checkbox" class="scv-follow-input" data-flow="${running.id}"${checked}> ${esc(t('flow-follow'))}</label>${following}</div>`;
     let html = '<div class="scv-flows">';
     for (const f of flows) {
       if (f.id === flow) continue;

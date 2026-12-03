@@ -37,6 +37,44 @@ export class StepController {
     this.#adapter = adapter;
   }
 
+  /** 選んだ実行の流れの番号（GoVisualizer の ADR-008。「この流れだけ進む」）。null なら全部の流れのイベントで止まる */
+  #flowFilter = null;
+
+  /** @param {number|null} id */
+  setFlowFilter(id) {
+    this.#flowFilter = id;
+  }
+
+  /** @returns {number|null} */
+  getFlowFilter() {
+    return this.#flowFilter;
+  }
+
+  /**
+   * once() を 1 回行い、流れを選んでいれば、ほかの流れのイベントにいる間は once() をくり返す。
+   * 進む向き（dir：1 は前、-1 は後ろ）に選んだ流れのイベントがもうなければ（流れが終わった・まだ始まっていない）、
+   * くり返さずにふつうに 1 回だけ進む（終わりまで飛ばない）
+   */
+  #withFlow(dbg, once, dir = 1) {
+    const start = dbg.cursor;
+    once();
+    const id = this.#flowFilter;
+    if (id === null) return;
+    const trace = dbg.trace;
+    const ahead = (from) => {
+      for (let i = from; i >= 0 && i < trace.length; i += dir) if (trace[i].flow === id) return true;
+      return false;
+    };
+    if (!ahead(start + dir)) return;
+    for (;;) {
+      const ev = trace[dbg.cursor];
+      if (!ev || ev.flow === undefined || ev.flow === id) return;
+      const before = dbg.cursor;
+      once();
+      if (dbg.cursor === before) return;
+    }
+  }
+
   // ── 粒度設定 ──────────────────────────────────────────────────────────────
 
   /**
@@ -58,7 +96,7 @@ export class StepController {
     const dbg = this.#adapter.getDebugger();
     if (!dbg || dbg.isDone()) return;
     const before = dbg.cursor;
-    dbg.stepIn();
+    this.#withFlow(dbg, () => dbg.stepIn());
     this.#adapter.moveTo(dbg.cursor);
     const { loc, callDepth } = this.#locInfo(dbg);
     sessionLogger.logStep('exprFwd', before, dbg.cursor, loc, callDepth);
@@ -69,7 +107,7 @@ export class StepController {
     const dbg = this.#adapter.getDebugger();
     if (!dbg || dbg.cursor === 0) return;
     const before = dbg.cursor;
-    dbg.stepBack();
+    this.#withFlow(dbg, () => dbg.stepBack(), -1);
     this.#adapter.moveTo(dbg.cursor);
     const { loc, callDepth } = this.#locInfo(dbg);
     sessionLogger.logStep('exprBack', before, dbg.cursor, loc, callDepth);
@@ -82,7 +120,7 @@ export class StepController {
     const dbg = this.#adapter.getDebugger();
     if (!dbg || dbg.isDone()) return;
     const before = dbg.cursor;
-    this.#stmtForwardOnce(dbg);
+    this.#withFlow(dbg, () => this.#stmtForwardOnce(dbg));
     this.#adapter.moveTo(dbg.cursor);
     const { loc, callDepth } = this.#locInfo(dbg);
     sessionLogger.logStep('stmtFwd', before, dbg.cursor, loc, callDepth);
@@ -93,7 +131,7 @@ export class StepController {
     const dbg = this.#adapter.getDebugger();
     if (!dbg || dbg.cursor === 0) return;
     const before = dbg.cursor;
-    this.#stmtBackwardOnce(dbg);
+    this.#withFlow(dbg, () => this.#stmtBackwardOnce(dbg), -1);
     this.#adapter.moveTo(dbg.cursor);
     const { loc, callDepth } = this.#locInfo(dbg);
     sessionLogger.logStep('stmtBack', before, dbg.cursor, loc, callDepth);
@@ -106,7 +144,7 @@ export class StepController {
     const dbg = this.#adapter.getDebugger();
     if (!dbg || dbg.isDone()) return;
     const before = dbg.cursor;
-    dbg.humanStep();
+    this.#withFlow(dbg, () => dbg.humanStep());
     this.#adapter.moveTo(dbg.cursor);
     const { loc, callDepth } = this.#locInfo(dbg);
     sessionLogger.logStep('humanFwd', before, dbg.cursor, loc, callDepth);
@@ -117,7 +155,7 @@ export class StepController {
     const dbg = this.#adapter.getDebugger();
     if (!dbg || dbg.cursor === 0) return;
     const before = dbg.cursor;
-    dbg.humanStepBack();
+    this.#withFlow(dbg, () => dbg.humanStepBack(), -1);
     this.#adapter.moveTo(dbg.cursor);
     const { loc, callDepth } = this.#locInfo(dbg);
     sessionLogger.logStep('humanBack', before, dbg.cursor, loc, callDepth);
@@ -135,12 +173,16 @@ export class StepController {
     if (!dbg || dbg.isDone()) return;
     const before      = dbg.cursor;
     const trace       = dbg.trace;
-    const startDepth  = trace[dbg.cursor]?.callDepth ?? 0;
-    let   next        = dbg.cursor + 1;
-    while (next < trace.length && trace[next].callDepth === startDepth) {
-      next++;
-    }
-    const target = Math.min(next, trace.length);
+    this.#withFlow(dbg, () => {
+      if (dbg.cursor >= trace.length) return;
+      const startDepth  = trace[dbg.cursor]?.callDepth ?? 0;
+      let   next        = dbg.cursor + 1;
+      while (next < trace.length && trace[next].callDepth === startDepth) {
+        next++;
+      }
+      dbg.cursor = Math.min(next, trace.length);
+    });
+    const target = dbg.cursor;
     this.#adapter.moveTo(target);
     const { loc, callDepth } = this.#locInfo(dbg);
     sessionLogger.logStep('callFwd', before, target, loc, callDepth);
@@ -155,11 +197,16 @@ export class StepController {
     if (!dbg || dbg.cursor === 0) return;
     const before     = dbg.cursor;
     const trace      = dbg.trace;
-    const startDepth = trace[dbg.cursor]?.callDepth ?? 0;
-    let   prev       = dbg.cursor - 1;
-    while (prev > 0 && trace[prev].callDepth === startDepth) {
-      prev--;
-    }
+    this.#withFlow(dbg, () => {
+      if (dbg.cursor === 0) return;
+      const startDepth = trace[dbg.cursor]?.callDepth ?? 0;
+      let   prev       = dbg.cursor - 1;
+      while (prev > 0 && trace[prev].callDepth === startDepth) {
+        prev--;
+      }
+      dbg.cursor = prev;
+    }, -1);
+    const prev = dbg.cursor;
     this.#adapter.moveTo(prev);
     const { loc, callDepth } = this.#locInfo(dbg);
     sessionLogger.logStep('callBack', before, prev, loc, callDepth);

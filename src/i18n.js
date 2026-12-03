@@ -25,6 +25,8 @@ const STRINGS = {
     'label-human':           '人',
     'label-stmt':            '文',
     'label-expr':            '式',
+    'flow-follow':           'この流れだけ進む',
+    'flow-follow-title':     'ステップのボタンで、このゴルーチン（流れ）のイベントだけに止まる（ほかの流れのイベントは飛ばす）',
     // ── ExprTrace ビュー ──────────────────────────────────────
     'exprtrace-col-expr':    '式',
     'exprtrace-empty':       '式評価ステップが検出されませんでした',
@@ -88,6 +90,8 @@ const STRINGS = {
     'label-human':           'Human',
     'label-stmt':            'Stmt',
     'label-expr':            'Expr',
+    'flow-follow':           'Follow this flow',
+    'flow-follow-title':     'Step buttons stop only at events of this goroutine (flow); events of other flows are skipped',
     'exprtrace-col-expr':    'Expression',
     'exprtrace-empty':       'No expression evaluation steps detected',
     'exectrace-empty':       'No steps',
