@@ -1360,6 +1360,40 @@ body {
   padding: 6px 10px;
 }
 
+/* 実行の流れ（ゴルーチンなど。GoVisualizer の ADR-008）：動いている流れの見出しと、ほかの流れの畳んだカード */
+.scv-flow-running {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-family: monospace;
+  color: var(--accent);
+}
+
+.scv-flows {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scv-flow {
+  opacity: 0.85;
+}
+
+.scv-flow--done {
+  opacity: 0.5;
+}
+
+.scv-flow--waiting .scv-frame-badge {
+  color: var(--warn, #b45309);
+  border-color: currentColor;
+}
+
+.scv-flow-frame {
+  font-size: 11px;
+  font-family: monospace;
+  color: var(--text-muted);
+}
+
 .scv-empty {
   font-size: 11px;
   color: var(--text-muted);

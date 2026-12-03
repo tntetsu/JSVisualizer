@@ -84,6 +84,9 @@ function detectChanges(prev, curr) {
  * @property {Object[]}      callStack     現在のコールスタック
  * @property {Object[]}      frameEnvs     各アクティブフレームの変数のスナップショット（外→内の順、callStack と対応）。呼び出した地点から見える変数を含む
  * @property {Object}        globalBlockVars 関数の呼び出し中に、グローバルのブロック（for の本体など）にある変数
+ * @property {Object[]|null} flows         実行の流れ（ゴルーチンなど）が 2 つ以上あるときの全部の流れ（GoVisualizer の ADR-008）。
+ *   { id, name, kind, state, wait, loc, createdAt, callStack }。動いている流れは callStack・loc が null（コールスタックは上の callStack）
+ * @property {number|null}   flow          動いている流れの番号（flows がないときは null）
  * @property {string[]}      changedVars   前ステップから変化した変数名
  * @property {Object[]}      consoleOutput 現在 cursor までのコンソール出力
  * @property {boolean}       done          実行完了フラグ
@@ -256,6 +259,8 @@ export class DebuggerAdapter extends EventTarget {
       callStack:     ev ? this.#dbg.getCallStack() : snap?.callStack ?? [],
       frameEnvs:     snap?.frameEnvs ?? [],
       globalBlockVars: snap?.globalBlockVars ?? {},
+      flows:         snap?.flows ?? null,
+      flow:          snap?.flow ?? null,
       changedVars,
       consoleOutput: joinConsoleLines(this.#dbg.getConsoleOutput()),
       done:          this.#dbg.isDone(),

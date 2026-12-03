@@ -36,6 +36,8 @@
  *   コールスタック・メモリのビューが変数名の前に表示する（Java の int x）。frame はその変数のフレーム（グローバルは null）
  * @property {{label?: string, hideEmpty?: boolean}} [globalScope]  コールスタック・メモリのビューのグローバルのスコープの
  *   見出しと、空のときに隠すか（省略できる。Java：static フィールドを置くので { label: 'static', hideEmpty: true }）
+ * @property {(flow: object) => string} [flowLabel]  実行の流れ（TraceEvent の flows の 1 つ）の見出し（省略できる。既定は `${kind} ${id}`。
+ *   Go：goroutine 2。GoVisualizer の ADR-008）。流れが 2 つ以上あるとき、コールスタックのビューがほかの流れを畳んで並べる
  * @property {ValueModel} valueModel  値の見せ方（ビューは utils/value-model.js の vm() 経由で使う）
  * @property {{cls: string, re: RegExp}[]} syntaxTokens コード表示の色分けの規則。先頭 2 つ（コメント・文字列）は HTML エスケープ前に、残りはエスケープ後に適用する
  *

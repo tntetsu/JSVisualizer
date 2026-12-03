@@ -9,7 +9,8 @@
 
 import { varTypeHtml, globalScopeOptions } from '../../utils/value-model.js';
 import { BaseView }                                            from '../base-view.js';
-import { esc, formatValue, BUILTIN_NAMES, mergeScopesForDisplay } from '../../utils/format.js';
+import { esc, formatValue, BUILTIN_NAMES, mergeScopesForDisplay, formatFrameLabel } from '../../utils/format.js';
+import { getLanguage }                                         from '../../lang/index.js';
 
 export class CallStackView extends BaseView {
   /** @type {HTMLElement|null} */
@@ -108,7 +109,36 @@ export class CallStackView extends BaseView {
       const displayLabel = label === 'global' ? (g.label ?? 'Global') : label;
       html += this.#renderFrame(displayLabel, vars, changed, { active: isInnermost, frame, callStack: cs });
     }
-    this.#callstackEl.innerHTML = html || '<p class="placeholder">—</p>';
+    const flows = this.#renderFlows(state);
+    this.#callstackEl.innerHTML = flows.running + (html || '<p class="placeholder">—</p>') + flows.others;
+  }
+
+  /**
+   * 実行の流れ（ゴルーチンなど）が 2 つ以上あるとき（GoVisualizer の ADR-008）：フレームは動いている流れのもので、その上に
+   * 動いている流れの見出し。ほかの流れは、状態・止まっている行・コールスタック（関数の名前）を畳んだカードで下に並べる。
+   * 流れがなければ何も足さない
+   */
+  #renderFlows(state) {
+    const { flows, flow } = state;
+    if (!flows || flows.length < 2) return { running: '', others: '' };
+    const label = getLanguage().flowLabel ?? (f => `${f.kind} ${f.id}`);
+    const running = flows.find(f => f.id === flow);
+    const runningHtml = `<div class="scv-flow-running">${esc(label(running))} · ${esc(running.name)} · running</div>`;
+    let html = '<div class="scv-flows">';
+    for (const f of flows) {
+      if (f.id === flow) continue;
+      const state = f.state === 'waiting' && f.wait ? `waiting: ${f.wait}` : f.state;
+      const where = f.loc && f.state !== 'done' ? ` · line ${f.loc.line}` : '';
+      const frames = (f.callStack ?? []).slice().reverse().map(fr => `<div class="scv-flow-frame">${esc(formatFrameLabel(fr))}</div>`).join('');
+      html += `<div class="scv-frame scv-flow scv-flow--${esc(f.state)}">
+        <div class="scv-frame-header">
+          <span class="scv-frame-name">${esc(label(f))} · ${esc(f.name)}</span>
+          <span class="scv-frame-badge">${esc(state)}${esc(where)}</span>
+        </div>
+        ${frames ? `<div class="scv-vars">${frames}</div>` : ''}
+      </div>`;
+    }
+    return { running: runningHtml, others: html + '</div>' };
   }
 
 }
