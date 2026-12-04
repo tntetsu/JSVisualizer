@@ -207,6 +207,7 @@ export class Lifetime extends BaseView {
   #humanSteps = [];
   #barEls     = [];   // { rectEl, startHi, endHi }[]
   #hiToX      = null;
+  #commEls    = [];   // { el, recvHi }[]（チャネルの送信から受信への矢印。台帳 XR-027）
 
   // ── BaseView ──────────────────────────────────────────────────────────────
 
@@ -356,6 +357,49 @@ export class Lifetime extends BaseView {
     }
     this.#svgEl.appendChild(barsG);
 
+    // ── チャネルの送信から受信への矢印（流れが違うときだけ。TraceEvent の comm。GoVisualizer の ADR-008 の 4・台帳 XR-027） ──
+    this.#commEls = [];
+    if (flowSegs) {
+      const hs = this.#humanSteps;
+      /** トレースの位置 → その時点の「人」のステップの番号（それ以前で一番近いもの） */
+      const hiOf = (step) => {
+        let lo = 0, hi = hs.length - 1, r = 0;
+        while (lo <= hi) { const m = (lo + hi) >> 1; if (hs[m] <= step) { r = m; lo = m + 1; } else hi = m - 1; }
+        return r;
+      };
+      /** その流れの、その時点の一番内側の帯の行（なければレーンの最初の行） */
+      const rowAt = (flow, h) => {
+        let row = -1;
+        for (const seg of segments) if (seg.flow === flow && seg.startHi <= h && h <= seg.endHi) row = Math.max(row, rowOf(seg));
+        return row >= 0 ? row : flowSegs.lanes.find(l => l.id === flow)?.base ?? null;
+      };
+      const commsG = svgEl('g', { class: 'lf-comms' });
+      for (let i = 0; i < trace.length; i++) {
+        const c = trace[i].comm;
+        if (!c || c.flow === trace[i].flow) continue;
+        const sh = hiOf(c.step), rh = hiOf(i);
+        const r1 = rowAt(c.flow, sh), r2 = rowAt(trace[i].flow, rh);
+        if (r1 === null || r2 === null) continue;
+        const x1 = hiToX(sh), x2 = hiToX(rh);
+        const y1 = depthToY(r1) + ROW_H / 2, y2 = depthToY(r2) + ROW_H / 2;
+        // 同じ時点（バッファのないチャネルの手渡し）は縦の線になるので、少し曲げて矢じりを見せる
+        const bend = Math.max(12, Math.abs(x2 - x1) / 3);
+        const el = svgEl('path', {
+          class: 'lf-comm', d: `M ${x1},${y1} C ${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`,
+          'marker-end': 'url(#lf-comm-arr)', 'data-send': c.step, 'data-recv': i,
+        });
+        commsG.appendChild(el);
+        this.#commEls.push({ el, recvHi: rh });
+      }
+      if (this.#commEls.length) {
+        const defs = svgEl('defs', {});
+        const marker = svgEl('marker', { id: 'lf-comm-arr', markerWidth: 8, markerHeight: 8, refX: 6, refY: 3, orient: 'auto' });
+        marker.appendChild(svgEl('path', { class: 'lf-comm-marker', d: 'M0,0 L0,6 L8,3 z' }));
+        defs.appendChild(marker);
+        this.#svgEl.append(defs, commsG);
+      }
+    }
+
     // ── カーソル線 ────────────────────────────────────────────────────────
     this.#cursorEl = svgEl('line', {
       class: 'lf-cursor',
@@ -384,6 +428,8 @@ export class Lifetime extends BaseView {
     for (const { rectEl, startHi, endHi } of this.#barEls) {
       rectEl.classList.toggle('lf-bar--active', hi >= startHi && hi <= endHi);
     }
+    // まだ受け取っていない矢印は薄く
+    for (const { el, recvHi } of this.#commEls) el.classList.toggle('lf-comm--future', recvHi > hi);
   }
 
   reset() {}
@@ -396,5 +442,6 @@ export class Lifetime extends BaseView {
     this.#humanSteps = [];
     this.#barEls     = [];
     this.#hiToX      = null;
+    this.#commEls    = [];
   }
 }

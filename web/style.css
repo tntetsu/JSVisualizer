@@ -3216,6 +3216,15 @@ body {
   color: #b45309;
 }
 
+/* yield で止まっているコルーチン（Go の iter.Pull。台帳 XR-027）：破線の枠 */
+.mv-heap-obj--coro {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+.mv-heap-obj--coro .mv-heap-title {
+  color: var(--accent);
+}
+
 /* Go のスライス：ptr・len・cap の 3 マスと、元の配列の下の範囲の帯（言語プロファイルの slice。GoVisualizer の ADR-006） */
 .mv-slice-header {
   display: inline-flex;
@@ -3415,3 +3424,8 @@ body {
 
 /* ライフタイムの流れのレーン（GoVisualizer の ADR-008 の 4）：動いていない流れの帯は薄く */
 .lf-bar--inactive { opacity: 0.3; }
+/* チャネルの送信から受信への矢印（流れが違うとき。GoVisualizer の ADR-008 の 4・台帳 XR-027）。まだ受け取っていないものは薄く */
+.lf-comm { stroke:var(--accent); stroke-width:1.5; fill:none; }
+.lf-comm-marker { fill:var(--accent); }
+.lf-comm--future { opacity:0.2; }
+

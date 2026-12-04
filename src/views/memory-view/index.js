@@ -65,6 +65,11 @@ const heapOrderOf = (v) => vm().heapOrder?.(v) ?? null;
  * スライスは要素の写しの箱を作らず、元の配列の箱を指す 3 マス（ptr・len・cap）で描く
  */
 const sliceOf = (v) => vm().slice?.(v) ?? null;
+/**
+ * 関数の値が、どの実行の流れ（コルーチン）のものか（Go の iter.Pull の next・stop）。持たなければ null（台帳 XR-027）。
+ * yield で止まっているコルーチンは、HEAP に変数つきの箱で描き、next・stop の変数から矢印を引く
+ */
+const flowOfVal = (v) => vm().flowOf?.(v) ?? null;
 /** スライスの ptr が指す先（cap が 0 なら指すマスがないので、箱の見出し） */
 const slicePointer = (sl) => ({ target: sl.target, key: sl.cap > 0 ? sl.offset : null });
 /** 範囲の帯 1 本の高さ（px） */
@@ -202,6 +207,7 @@ export class MemoryView extends BaseView {
   #rafId      = null;
   #inline     = new Set();   // フレームの中・ほかの箱の中に描くヒープ要素の id（C。ADR-056）
   #refMap     = new WeakMap();
+  #coros      = new Map();   // yield で止まっているコルーチン：流れの番号 → 流れ（TraceEvent の flows の 1 つ。vars を持つ）（Go。XR-027）
   #bands      = [];          // 変数のスライスの範囲の帯：{ id（元の配列の箱）, name, offset, len, cap }（Go。ADR-006）
 
   // ── BaseView ──────────────────────────────────────────────────────────────
@@ -258,6 +264,11 @@ export class MemoryView extends BaseView {
 
     this.#inline = new Set();
     this.#bands = [];
+    // yield で止まっているコルーチン（言語プロファイルが flowOf を持つ言語だけ）
+    this.#coros = new Map();
+    if (typeof vm().flowOf === 'function') {
+      for (const f of state.flows ?? []) if (f.vars && f.id !== state.flow) this.#coros.set(f.id, f);
+    }
     this.#refMap = refMap;
     if (!scopes || scopes.length === 0) this.#stackEl.innerHTML = '<p class="placeholder">—</p>';
     else this.#renderStack(scopes, callStack ?? [], changed, refMap, heap, frameEnvs ?? [], globalBlockVars ?? {});
@@ -331,6 +342,15 @@ export class MemoryView extends BaseView {
             html += `<div class="mv-var-row mv-var-row--slice${changedCls}" data-var="${varKey}">
             ${nameHtml}
             <span class="mv-slice-header"><span class="mv-heap-cell" data-slice-len="${sl.len}"><span class="mv-cell-key">len</span><span class="mv-cell-val">${sl.len}</span></span><span class="mv-heap-cell" data-slice-cap="${sl.cap}"><span class="mv-cell-key">cap</span><span class="mv-cell-val">${sl.cap}</span></span><span class="mv-heap-cell mv-heap-cell--ref mv-slice-ptr"${pointerAttrs(slicePointer(sl), refMap)}><span class="mv-ref-indicator">ptr</span></span></span>
+          </div>`;
+            continue;
+          }
+          const coro = flowOfVal(val);
+          if (coro !== null && this.#coros.has(coro)) {
+            // iter.Pull の next・stop：止まっているコルーチンの箱へ矢印（XR-027）
+            html += `<div class="mv-var-row${changedCls}" data-var="${varKey}" data-ref-heap="g${coro}">
+            ${nameHtml}
+            <span class="mv-ref-indicator">${fmtPrim(val)}</span>
           </div>`;
             continue;
           }
@@ -438,7 +458,7 @@ export class MemoryView extends BaseView {
 
   /** ヒープパネルを更新する */
   #renderHeap(heap) {
-    if (heap.length === 0) {
+    if (heap.length === 0 && this.#coros.size === 0) {
       this.#heapEl.innerHTML = `<p class="placeholder">${esc(t('memoryview-empty'))}</p>`;
       return;
     }
@@ -459,6 +479,7 @@ export class MemoryView extends BaseView {
         if (sec) { if (!sections.has(sec)) sections.set(sec, []); sections.get(sec).push(item); }
         else html += box(item);
       }
+      html += this.#corosHtml();
       for (const [sec, items] of sections) {
         html += `<div class="mv-panel-title mv-heap-section-title" data-section="${esc(sec)}">${esc(t(`memoryview-section-${sec}`))}</div>`;
         html += `<div class="mv-heap-section" data-section="${esc(sec)}">${items.map(box).join('')}</div>`;
@@ -496,6 +517,28 @@ export class MemoryView extends BaseView {
     }
 
     this.#heapEl.innerHTML = html;
+  }
+
+  /**
+   * yield で止まっているコルーチンの箱（Go の iter.Pull。ADR-010 の 2・台帳 XR-027）。見出しに関数と止まっている行、中に変数のマス
+   * （止まった時の値。フレームが 2 つ以上なら、フレームの名前で囲む）。配列などの値は書き方だけにし、矢印は引かない
+   */
+  #corosHtml() {
+    let html = '';
+    for (const [id, f] of this.#coros) {
+      const frames = f.callStack ?? [];
+      const top = frames[frames.length - 1]?.name ?? f.name;
+      const paused = t('memoryview-coro-paused').replace('{line}', String(f.loc?.line ?? '?'));
+      const cellsOf = (vars) => Object.entries(vars ?? {}).filter(([k]) => !BUILTIN_NAMES.has(k)).map(([k, v]) =>
+        `<span class="mv-heap-cell" data-cell-key="${esc(k)}"><span class="mv-cell-key">${esc(k)}</span><span class="mv-cell-sep">:</span><span class="mv-cell-val">${isHeapVal(v) ? fmtPrimFull(v) : fmtPrim(v)}</span></span>`).join('');
+      const cells = f.vars.length > 1
+        ? f.vars.map((vars, i) => `<span class="mv-field-group"><span class="mv-field-group-label">${esc(frames[i]?.name ?? '')}</span>${cellsOf(vars)}</span>`).join('')
+        : cellsOf(f.vars[0]);
+      html += `<div class="mv-heap-obj mv-heap-obj--coro" data-heap-id="g${id}" data-flow="${id}">
+        <div class="mv-heap-title">${esc(t('memoryview-coro'))} ${esc(top)}（${esc(paused)}）</div>
+        <div class="mv-heap-cells">${cells || '<span class="mv-heap-overflow">—</span>'}</div></div>`;
+    }
+    return html;
   }
 
   // ── 矢印描画 ──────────────────────────────────────────────────────────────
