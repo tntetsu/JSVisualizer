@@ -30,7 +30,9 @@ export class Heatmap extends BaseView {
   #lineTimeline   = null;  // Map<lineNo, number[]>
   #owners         = null;  // number[] — hi → 行の実行としての代表 hi（buildLineExecOwners）
   #maxTotal       = 1;
-  #crossLinePairs = null;  // [hiA, hiB][] — 異なる行に遷移する連続 humanStep ペア
+  #crossLinePairs = null;  // [hiA, hiB, flow?][] — 異なる行に遷移する連続 humanStep ペア（流れがあれば同じ流れの中だけ）
+  #flowOf         = null;  // (number|undefined)[] — hi → 実行の流れ（ゴルーチン。GoVisualizer の ADR-008）。流れがなければ null
+  #currentFlow    = null;  // いま動いている流れ（流れがなければ null）
   #dotMap         = null;  // Map<hi, HTMLElement>
   #overlaySvg     = null;
   #linesEl        = null;
@@ -76,9 +78,22 @@ export class Heatmap extends BaseView {
     const execs = [];
     for (let t = 0; t < timeline.length; t++) if (timeline[t] > 0) execs.push(t);
     this.#crossLinePairs = [];
-    for (let k = 0; k + 1 < execs.length; k++) {
-      const [a, b] = [execs[k], execs[k + 1]];
-      if (timeline[a] !== timeline[b]) this.#crossLinePairs.push([a, b]);
+    // 実行の流れ（ゴルーチンなど）があれば、線は同じ流れの中の続く実行どうしだけをつなぐ（流れごとの線。ADR-008 の 4）
+    const flowOf = humanSteps.map(si => trace[si]?.flow);
+    this.#flowOf = flowOf.some(f => f !== undefined) ? flowOf : null;
+    if (this.#flowOf) {
+      const last = new Map();
+      for (const b of execs) {
+        const f = flowOf[b] ?? 0;
+        const a = last.get(f);
+        if (a !== undefined && timeline[a] !== timeline[b]) this.#crossLinePairs.push([a, b, f]);
+        last.set(f, b);
+      }
+    } else {
+      for (let k = 0; k + 1 < execs.length; k++) {
+        const [a, b] = [execs[k], execs[k + 1]];
+        if (timeline[a] !== timeline[b]) this.#crossLinePairs.push([a, b]);
+      }
     }
 
     // ── HTML 構築 ─────────────────────────────────────────────────────────
@@ -139,12 +154,17 @@ export class Heatmap extends BaseView {
     const owner = this.#owners?.[hi];
     if (owner != null && owner >= 0) hi = owner;
 
-    // ドットのクラスを更新（past / current / future）
+    // ドットのクラスを更新（past / current / future）。流れがあれば、動いていない流れのドットと線を薄くする
+    this.#currentFlow = this.#flowOf ? (state.flow ?? null) : null;
     for (const el of this.#dotEls) {
       const dotHi = Number(el.dataset.hi);
-      el.classList.remove('hm-dot--past', 'hm-dot--current');
+      el.classList.remove('hm-dot--past', 'hm-dot--current', 'hm-dot--other');
       if (dotHi < hi)        el.classList.add('hm-dot--past');
       else if (dotHi === hi) el.classList.add('hm-dot--current');
+      if (this.#currentFlow !== null && el.dataset.flow !== undefined && Number(el.dataset.flow) !== this.#currentFlow) el.classList.add('hm-dot--other');
+    }
+    for (const ln of this.#overlaySvg?.querySelectorAll('line[data-flow]') ?? []) {
+      ln.classList.toggle('hm-vline--other', this.#currentFlow !== null && Number(ln.dataset.flow) !== this.#currentFlow);
     }
 
     // 各行の背景色とカウントテキストを更新
@@ -237,7 +257,7 @@ export class Heatmap extends BaseView {
     const visible = indices.length > DOT_MAX ? indices.slice(-DOT_MAX) : indices;
     const denom   = Math.max(total - 1, 1);
     return visible.map(hi =>
-      `<span class="hm-dot" data-hi="${hi}" style="left:${(hi / denom) * 100}%"></span>`
+      `<span class="hm-dot"${this.#flowOf ? ` data-flow="${this.#flowOf[hi] ?? 0}"` : ''} data-hi="${hi}" style="left:${(hi / denom) * 100}%"></span>`
     ).join('');
   }
 
@@ -262,7 +282,7 @@ export class Heatmap extends BaseView {
     svg.setAttribute('viewBox', `0 0 ${totalW.toFixed(0)} ${totalH}`);
     svg.style.display = 'block';
 
-    for (const [hiA, hiB] of this.#crossLinePairs) {
+    for (const [hiA, hiB, flow] of this.#crossLinePairs) {
       const dotA = this.#dotMap.get(hiA);
       const dotB = this.#dotMap.get(hiB);
       if (!dotA || !dotB) continue;
@@ -282,6 +302,12 @@ export class Heatmap extends BaseView {
       line.setAttribute('x2', x2.toFixed(1));
       line.setAttribute('y2', y2.toFixed(1));
       line.setAttribute('class', 'hm-vline');
+      if (flow !== undefined) {
+        // 流れごとの色（6 色を順に使う）。動いていない流れの線は update() が薄くする
+        line.dataset.flow = String(flow);
+        line.classList.add(`hm-vline--flow${flow % 6}`);
+        if (this.#currentFlow !== null && flow !== this.#currentFlow) line.classList.add('hm-vline--other');
+      }
       svg.appendChild(line);
     }
   }

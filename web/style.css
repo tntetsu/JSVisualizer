@@ -2313,6 +2313,17 @@ body {
   fill: none;
 }
 
+/* 実行の流れごとの線（ゴルーチンなど。GoVisualizer の ADR-008 の 4）：流れごとの色、動いていない流れは薄く */
+.hm-vline--flow0 { stroke: var(--accent); }
+.hm-vline--flow1 { stroke: #2e7d32; }
+.hm-vline--flow2 { stroke: #8e24aa; }
+.hm-vline--flow3 { stroke: #c62828; }
+.hm-vline--flow4 { stroke: #00838f; }
+.hm-vline--flow5 { stroke: #6d4c41; }
+.hm-vline[data-flow] { stroke-opacity: 0.75; stroke-width: 1.5; }
+.hm-vline.hm-vline--other { stroke-opacity: 0.12; }
+.hm-dot.hm-dot--other { opacity: 0.3; }
+
 .hm-lines {
   flex: 1;
   overflow-y: auto;
@@ -3346,3 +3357,15 @@ body {
   background: var(--bg);
   color: var(--text, inherit);
 }
+
+/* 実行トレースの流れ（ゴルーチンなど。GoVisualizer の ADR-008 の 4）：レーン・流れが変わる所の見出しの行・競合の候補の列 */
+.et-col-lane { min-width: 9em; }
+.et-flow-switch td {
+  font-size: 11px;
+  font-family: monospace;
+  color: var(--accent);
+  background: var(--accent-bg);
+  padding: 2px 8px;
+}
+.et-col-var--race { color: var(--warn, #b45309); }
+.et-flow-tag { color: var(--text-muted); font-size: 10px; }

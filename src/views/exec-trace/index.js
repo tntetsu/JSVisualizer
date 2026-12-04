@@ -20,6 +20,10 @@ import { flattenEnv, BUILTIN_NAMES, formatValue, formatValueDiff, esc } from '..
 import { arrayPosition, arrayVarNamesIn, computeSubscriptVars, detectPointerVars, renderArrayGrid, resolveArray } from '../../utils/array-grid.js';
 import { buildExecRows } from '../../utils/line-exec.js';
 import { t } from '../../i18n.js';
+import { getLanguage } from '../../lang/index.js';
+
+/** 流れ（ゴルーチンなど）をレーンに分ける上限。これを超えたら 1 列にして、コードの頭に流れを書く */
+const LANE_MAX = 6;
 
 /** ExecTrace内のミニ配列図のポインタラベル用フォントサイズ（px、固定） */
 const DIAGRAM_FONT_PX = 9;
@@ -222,6 +226,26 @@ export class ExecTrace extends BaseView {
     // いつも配列の先頭を指すポインタ（C の int *a = malloc(…)・引数 int arr[]）も配列として描く（ADR-057）
     for (const k of arrayVarNamesIn(envs)) arrayVarNames.add(k);
 
+    // ── 実行の流れ（ゴルーチンなど。GoVisualizer の ADR-008 の 4） ──────────────
+    // 行の流れ（行の最初の humanStep のイベント）。流れがあれば、コードの列を流れのレーンに分け、流れが変わる所に見出しの行を入れる。
+    // データ競合の候補の変数は、列を左に寄せて見出しに ⚠
+    const rowFlow = rows.map(r => trace[humanSteps[r[0]]]?.flow);
+    const hasFlows = rowFlow.some(f => f !== undefined);
+    // 2 つ目の流れができる前の行は、最初の流れ（main）の行（記録は流れが 2 つになってから flow を書く）
+    if (hasFlows) {
+      const first = trace.find(ev => ev.flows)?.flows[0]?.id;
+      for (let r = 0; r < rowFlow.length; r++) if (rowFlow[r] === undefined) rowFlow[r] = first;
+    }
+    const laneIds = hasFlows ? [...new Set(rowFlow.filter(f => f !== undefined))].sort((a, b) => a - b) : [];
+    const useLanes = hasFlows && laneIds.length <= LANE_MAX;
+    const flowLabel = getLanguage().flowLabel ?? (f => `${f.kind} ${f.id}`);
+    const flowInfo = new Map();
+    for (const ev of trace) for (const f of ev.flows ?? []) if (!flowInfo.has(f.id)) flowInfo.set(f.id, f);
+    const labelOf = (id) => flowLabel(flowInfo.get(id) ?? { kind: 'flow', id });
+    const raceNames = new Set();
+    for (const ev of trace) for (const r of ev.races ?? []) raceNames.add(r.name);
+    if (raceNames.size) varNames.sort((a, b) => (raceNames.has(b) ? 1 : 0) - (raceNames.has(a) ? 1 : 0));
+
     // 配列が1つでもあれば、ポインタ・オーバーレイ用の列を追加する
     // （Arraysビューと同じ「配列セル＋ポインタラベル」表現を統合したもの。ADR-037。
     //  src/utils/array-grid.js に実装を共通化している）
@@ -261,12 +285,14 @@ export class ExecTrace extends BaseView {
     html += '<tr class="et-thead-row">';
     html += '<th class="et-th et-col-num">#</th>';
     html += `<th class="et-th et-col-line">${esc(t('exectrace-col-line'))}</th>`;
-    html += `<th class="et-th et-col-code">${esc(t('exectrace-col-code'))}</th>`;
+    if (useLanes) for (const id of laneIds) html += `<th class="et-th et-col-code et-col-lane" data-flow="${id}">${esc(labelOf(id))}</th>`;
+    else html += `<th class="et-th et-col-code">${esc(t('exectrace-col-code'))}</th>`;
     if (showDiagram) {
       html += `<th class="et-th et-col-diagram">${esc(t('exectrace-col-array'))}<span class="et-diag-resize-handle" title="${esc(t('exectrace-col-array'))}"></span></th>`;
     }
     for (const name of varNames) {
-      html += `<th class="et-th et-col-var">${esc(name)}</th>`;
+      const race = raceNames.has(name);
+      html += `<th class="et-th et-col-var${race ? ' et-col-var--race' : ''}"${race ? ` title="${esc(t('race-var'))}"` : ''}>${race ? '⚠ ' : ''}${esc(name)}</th>`;
     }
     for (const cond of condNames) {
       html += `<th class="et-th et-col-cond">${esc(cond)}</th>`;
@@ -274,10 +300,22 @@ export class ExecTrace extends BaseView {
     html += '</tr></thead><tbody class="et-tbody">';
 
     let prevEnvMap = new Map();
+    // 流れがあれば、変わった値の強調は同じ流れの前の行と比べる
+    const prevByFlow = new Map();
+    const colCount = 2 + (useLanes ? laneIds.length : 1) + (showDiagram ? 1 : 0) + varNames.length + condNames.length;
+    let lastFlow;
 
     for (let r = 0; r < rows.length; r++) {
       const ev    = trace[humanSteps[rows[r][rows[r].length - 1]]];
       if (!ev) continue;
+      const flow = rowFlow[r];
+      if (hasFlows) {
+        if (flow !== undefined && flow !== lastFlow) {
+          html += `<tr class="et-flow-switch" data-flow="${flow}"><td class="et-td" colspan="${colCount}">→ ${esc(labelOf(flow))} · ${esc(flowInfo.get(flow)?.name ?? '')}</td></tr>`;
+        }
+        if (flow !== undefined) lastFlow = flow;
+        prevEnvMap = prevByFlow.get(flow) ?? new Map();
+      }
 
       const lineNo  = trace[humanSteps[rows[r][0]]]?.loc?.line ?? 0;
       const rawLine = lineNo > 0 ? (lines[lineNo - 1] ?? '') : '';
@@ -288,7 +326,8 @@ export class ExecTrace extends BaseView {
       html += `<tr class="et-row" data-row="${r}">`;
       html += `<td class="et-td et-col-num">${r + 1}</td>`;
       html += `<td class="et-td et-col-line">${lineNo}</td>`;
-      html += `<td class="et-td et-col-code">${esc(snippet)}</td>`;
+      if (useLanes) for (const id of laneIds) html += `<td class="et-td et-col-code et-col-lane">${id === flow ? esc(snippet) : ''}</td>`;
+      else html += `<td class="et-td et-col-code">${hasFlows && flow !== undefined ? `<span class="et-flow-tag">${esc(labelOf(flow))}</span> ` : ''}${esc(snippet)}</td>`;
 
       // 配列＋ポインタのミニ図（その行のスコープにある配列を描画。Arraysビューと共通の
       // renderArrayGrid() を使い、アニメーション型のArraysでは見えない「イテレーション横断の
@@ -324,6 +363,7 @@ export class ExecTrace extends BaseView {
 
       html += '</tr>';
       prevEnvMap = envMap;
+      if (hasFlows) prevByFlow.set(flow, envMap);
     }
 
     html += '</tbody></table></div>';
