@@ -171,6 +171,7 @@ export class TraceBuilder {
    */
   #buildFullCallTree() {
     if (this.#fullCallTreeCache !== null) return this.#fullCallTreeCache;
+    if (this.#trace.some(ev => ev.flows)) return (this.#fullCallTreeCache = this.#buildFlowCallTree());
 
     const roots     = [];
     const nodeStack = [];
@@ -228,6 +229,94 @@ export class TraceBuilder {
     }
 
     this.#fullCallTreeCache = roots;
+    return roots;
+  }
+
+  /**
+   * 実行の流れ（ゴルーチン・ジェネレーター）があるトレースの呼び出しツリー（GoVisualizer の ADR-008 の 4・台帳 XR-027）。
+   *
+   * 流れを切り替えると callDepth は別の流れの深さになるので、流れごとにノードのスタックと前の深さを持ち、
+   * そのイベントの流れ（ev.flow）の深さの増減だけを見る。next() でつながったジェネレーターは、callStack の base から上が自分のフレーム。
+   * 流れの最初の呼び出しは、その流れを作った時（flows に初めて現れたイベント）に動いていた流れの、一番内側の呼び出しの子にし、
+   * spawned（点線の枝）を付ける。流れが終わった（状態 done）ら、開いたままの呼び出しを閉じる。終わらなかった流れの呼び出しは開いたまま。
+   * flows のないイベント（流れが 1 つの間）は main の流れ。ジェネレーターを何度再開しても、1 つの呼び出しは 1 つのノード
+   */
+  #buildFlowCallTree() {
+    const roots = [];
+    let nodeId = 0;
+    const MAIN = Symbol('main');
+    const st = new Map();   // 流れ → { stack: Node[], depth }
+    const get = (k) => { if (!st.has(k)) st.set(k, { stack: [], depth: 0 }); return st.get(k); };
+    const spawnParent = new Map();   // 流れ → 作った時の親のノード（null なら根）
+    const known = new Set();
+    const closed = new Set();
+    let mainId = null;
+    const keyOf = (id) => (id === undefined || id === null || id === mainId ? MAIN : id);
+    get(MAIN).depth = this.#trace[0]?.callDepth ?? 0;
+
+    for (let i = 1; i < this.#trace.length; i++) {
+      const ev = this.#trace[i];
+      const flows = ev.flows ?? null;
+      if (flows) {
+        if (mainId === null) mainId = flows.find(f => f.kind === 'main')?.id ?? flows[0]?.id ?? null;
+        const creator = get(keyOf(ev.flow));
+        for (const f of flows) {
+          if (known.has(f.id)) continue;
+          known.add(f.id);
+          if (f.id === mainId) continue;
+          // 初めて現れた流れ：作ったのは、前のイベントの時点で動いていた流れ（このイベントの流れが新しい流れなら、前のイベントの流れ）
+          const prevFlow = this.#trace[i - 1]?.flow;
+          const by = ev.flow === f.id ? get(keyOf(prevFlow)) : creator;
+          spawnParent.set(f.id, by.stack[by.stack.length - 1] ?? null);
+        }
+      }
+      const key = keyOf(ev.flow);
+      const s = get(key);
+      const me = flows?.find(f => f.id === ev.flow);
+      const depth = (ev.callStack ? ev.callStack.length : (ev.callDepth ?? 0)) - (me?.base ?? 0);
+
+      if (depth > s.depth) {
+        const cs = ev.callStack;
+        for (let d = s.depth; d < depth; d++) {
+          const frame = cs?.[(me?.base ?? 0) + d];
+          const parent = s.stack[s.stack.length - 1] ?? (key === MAIN ? null : spawnParent.get(key) ?? null);
+          const node = {
+            id: nodeId++,
+            funcName: frame?.name ?? '(anonymous)',
+            args: Array.isArray(frame?.args) ? frame.args.slice() : [],
+            returnVal: undefined,
+            callStepIdx: i,
+            returnStepIdx: null,
+            treeDepth: parent ? parent.treeDepth + 1 : 0,
+            children: [],
+          };
+          if (s.stack.length === 0 && key !== MAIN) { node.spawned = true; node.flow = key; }
+          if (parent) parent.children.push(node);
+          else roots.push(node);
+          s.stack.push(node);
+        }
+      } else if (depth < s.depth) {
+        for (let j = 0; j < s.depth - depth && s.stack.length > 0; j++) {
+          const node = s.stack.pop();
+          node.returnStepIdx = i;
+          if (j === 0 && ev.value !== undefined) node.returnVal = ev.value;
+        }
+      }
+      s.depth = depth;
+
+      // 終わった流れの、開いたままの呼び出しを閉じる
+      if (flows) {
+        for (const f of flows) {
+          if (f.state !== 'done' || closed.has(f.id) || f.id === mainId) continue;
+          closed.add(f.id);
+          const fs = st.get(f.id);
+          while (fs?.stack.length) { const node = fs.stack.pop(); if (node.returnStepIdx === null) node.returnStepIdx = i; }
+          if (fs) fs.depth = 0;
+        }
+      }
+    }
+
+    // 終わりまで開いたままの呼び出し（リーク・デッドロックで止まったままの流れ）は、returnStepIdx を null のまま残す（最後まで「実行中」に見せる）
     return roots;
   }
 

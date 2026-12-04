@@ -250,7 +250,8 @@ export class CallTree extends BaseView {
       for (const child of node.children) {
         const { cx: cx2, cy: cy2 } = this.#positions.get(child.id);
         edgesG.appendChild(svgEl('line', {
-          class: 'ct-edge',
+          // go f()・ジェネレーターを作った呼び出しから、その流れの最初の呼び出しへは点線（GoVisualizer の ADR-008 の 4）
+          class: child.spawned ? 'ct-edge ct-edge--spawn' : 'ct-edge',
           x1: cx,  y1: cy + NODE_H / 2,
           x2: cx2, y2: cy2 - NODE_H / 2,
         }));

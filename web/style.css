@@ -2568,6 +2568,8 @@ body {
 .ct-wrap { width:100%; height:100%; overflow:auto; padding:8px; box-sizing:border-box; }
 .ct-svg  { display:block; }
 .ct-edge { stroke:var(--border); stroke-width:1.5; fill:none; }
+/* go f()・ジェネレーターを作った呼び出しから、その流れの最初の呼び出しへの枝（GoVisualizer の ADR-008 の 4） */
+.ct-edge--spawn, .rt-edge--spawn { stroke-dasharray:5 4; stroke:var(--accent); opacity:0.7; }
 .ct-rect { fill:var(--surface); stroke:var(--border); stroke-width:1.5; transition:fill 0.2s,stroke 0.2s; }
 
 .ct-name {

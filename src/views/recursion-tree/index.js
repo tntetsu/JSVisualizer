@@ -212,7 +212,8 @@ export class RecursionTree extends BaseView {
       for (const child of node.children) {
         const { cx: cx2, cy: cy2 } = this.#positions.get(child.id);
         edgesG.appendChild(svgEl('line', {
-          class: 'rt-edge',
+          // go f()・ジェネレーターを作った呼び出しからの枝は点線（GoVisualizer の ADR-008 の 4）
+          class: child.spawned ? 'rt-edge rt-edge--spawn' : 'rt-edge',
           x1: cx,  y1: cy + NODE_H / 2,
           x2: cx2, y2: cy2 - NODE_H / 2,
         }));

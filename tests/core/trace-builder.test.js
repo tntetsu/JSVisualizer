@@ -606,3 +606,66 @@ describe('深い再帰の呼び出しツリー（JS のスタックを使わず�
     expect(r.children[0]).not.toBe(root.children[1]);   // 絞り込みは写しを作る
   });
 });
+
+// ── 実行の流れのある呼び出しツリー（GoVisualizer の ADR-008 の 4・台帳 XR-027） ──
+
+describe('TraceBuilder.buildCallTree()：実行の流れ', () => {
+  const fr = (name, args = []) => ({ name, args });
+  /** flow の番号・コールスタック・全部の流れ（[id, kind, state, extras]）のイベント */
+  const fev = (flow, cs, flows, extras = {}) => ({
+    ...ev('enter', 'ExpressionStatement', 1), callDepth: cs.length, callStack: cs,
+    ...(flow ? { flow, flows: flows.map(([id, kind, state, x]) => ({ id, kind, state, ...(x ?? {}) })) } : {}), ...extras,
+  });
+
+  test('ゴルーチンの最初の呼び出しは、go を実行した呼び出しの子（点線の枝）。流れが切り替わっても深さの変化と読まない', () => {
+    const main = [fr('main')];
+    const w = (n) => [fr('worker', [n])];
+    const trace = [
+      fev(null, [], []),
+      fev(null, main, []),
+      fev(1, main, [[1, 'main', 'running'], [2, 'goroutine', 'runnable']]),
+      fev(1, main, [[1, 'main', 'running'], [2, 'goroutine', 'runnable'], [3, 'goroutine', 'runnable']]),
+      fev(3, w(2), [[1, 'main', 'waiting'], [2, 'goroutine', 'runnable'], [3, 'goroutine', 'running']]),
+      fev(3, [...w(2), fr('helper')], [[1, 'main', 'waiting'], [2, 'goroutine', 'runnable'], [3, 'goroutine', 'running']]),
+      fev(3, w(2), [[1, 'main', 'waiting'], [2, 'goroutine', 'runnable'], [3, 'goroutine', 'running']]),
+      fev(2, w(1), [[1, 'main', 'waiting'], [2, 'goroutine', 'running'], [3, 'goroutine', 'done']]),
+      fev(1, main, [[1, 'main', 'running'], [2, 'goroutine', 'waiting'], [3, 'goroutine', 'done']]),
+      fev(1, [], [[1, 'main', 'running'], [2, 'goroutine', 'waiting'], [3, 'goroutine', 'done']]),
+    ];
+    const roots = new TraceBuilder(trace).buildCallTree();
+    expect(roots.map(n => n.funcName)).toEqual(['main']);
+    const [m] = roots;
+    expect(m.spawned).toBeUndefined();
+    expect(m.children.map(n => [n.funcName, n.args[0], !!n.spawned])).toEqual([['worker', 2, true], ['worker', 1, true]]);
+    const [w2, w1] = m.children;
+    expect(w2.children.map(n => [n.funcName, !!n.spawned])).toEqual([['helper', false]]);
+    expect(w2.children[0].returnStepIdx).toBe(6);
+    expect(w2.returnStepIdx).toBe(7);              // 流れが終わった（done）所で閉じる
+    expect(w1.returnStepIdx).toBeNull();           // 終わらなかった流れ（リーク）は開いたまま
+    expect(m.returnStepIdx).toBe(9);
+    expect(m.cost).toBe(4);
+  });
+
+  test('next() でつながったジェネレーターは base から上が自分のフレーム。何度再開しても 1 つのノード', () => {
+    const main = [fr('main')];
+    const gen = [...main, fr('Count.func1')];
+    const fl = (s1, s2, x) => [[1, 'main', s1], [2, 'generator', s2, x]];
+    const trace = [
+      fev(null, [], []),
+      fev(null, main, []),
+      fev(1, main, fl('running', 'waiting')),
+      fev(2, gen, fl('waiting', 'running', { joinedTo: 1, base: 1 })),
+      fev(1, main, fl('running', 'waiting')),
+      fev(2, gen, fl('waiting', 'running', { joinedTo: 1, base: 1 })),
+      fev(1, main, fl('running', 'done')),
+    ];
+    const [m] = new TraceBuilder(trace).buildCallTree();
+    expect(m.children.map(n => [n.funcName, !!n.spawned, n.callStepIdx, n.returnStepIdx])).toEqual([['Count.func1', true, 3, 6]]);
+  });
+
+  test('流れのないトレースは今までどおり（深さの増減だけ）', () => {
+    const trace = [fev(null, [], []), fev(null, [fr('main')], []), fev(null, [fr('main'), fr('f')], []), fev(null, [fr('main')], [])];
+    const [m] = new TraceBuilder(trace).buildCallTree();
+    expect(m.children.map(n => [n.funcName, n.spawned])).toEqual([['f', undefined]]);
+  });
+});
