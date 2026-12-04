@@ -9,8 +9,9 @@
 
 import { vm, wrapItems } from '../../utils/value-model.js';
 import { BaseView } from '../base-view.js';
-import { esc, BUILTIN_NAMES, mergeScopesForDisplay } from '../../utils/format.js';
+import { esc, BUILTIN_NAMES, mergeScopesForDisplay, formatFrameLabel } from '../../utils/format.js';
 import { t } from '../../i18n.js';
+import { getLanguage } from '../../lang/index.js';
 
 const SVG_NS      = 'http://www.w3.org/2000/svg';
 const XHTML       = 'http://www.w3.org/1999/xhtml';
@@ -114,6 +115,56 @@ function buildFlameSegments(trace, humanSteps) {
 }
 
 /**
+ * 実行の流れ（ゴルーチンなど。GoVisualizer の ADR-008 の 4）があるときの区間：流れごとのレーンに分ける。
+ * 行 0 はグローバル、その上に流れの順に、流れごとの深さの段（1..その流れの最大の深さ）。
+ * 動いていない流れは、記録の flows の止まっている時点のコールスタックで帯を続け、inactive にする（変数は描かない）
+ * @returns {{ segments: object[], rows: number, lanes: { id: number, label: string, base: number, depth: number }[] }}
+ */
+function buildFlowSegments(trace, humanSteps) {
+  const N = humanSteps.length;
+  const flowLabel = getLanguage().flowLabel ?? (f => `${f.kind} ${f.id}`);
+  const info = new Map();
+  for (const si of humanSteps) for (const f of trace[si].flows ?? []) if (!info.has(f.id)) info.set(f.id, f);
+  const ids = [...info.keys()].sort((a, b) => a - b);
+  const main = ids[0];
+  /** hi の時点の流れ f のコールスタックと、動いているか */
+  const stackAt = (ev, f) => {
+    const running = (ev.flow ?? main) === f;
+    if (running) return { stack: ev.callStack, active: true };
+    const e = ev.flows?.find(x => x.id === f);
+    if (!e || e.state === 'done' || !e.callStack) return { stack: [], active: false };
+    return { stack: e.callStack, active: false };
+  };
+  const maxDepth = new Map(ids.map(id => [id, 0]));
+  for (const si of humanSteps) for (const f of ids) maxDepth.set(f, Math.max(maxDepth.get(f), stackAt(trace[si], f).stack.length));
+  const lanes = [];
+  let base = 1;
+  for (const id of ids) {
+    const depth = maxDepth.get(id);
+    if (!depth) continue;
+    lanes.push({ id, label: flowLabel(info.get(id)), base, depth });
+    base += depth;
+  }
+  const segments = [{ depth: 0, row: 0, startHi: 0, endHi: N - 1, name: '(global)', active: true }];
+  for (const lane of lanes) {
+    for (let d = 1; d <= lane.depth; d++) {
+      let cur = null;
+      for (let hi = 0; hi < N; hi++) {
+        const ev = trace[humanSteps[hi]];
+        const { stack, active } = stackAt(ev, lane.id);
+        const frame = stack[d - 1];
+        const key = frame ? `${frame.callId ?? frame.name}|${active}` : null;
+        if (cur && cur.key !== key) { segments.push(cur.seg); cur = null; }
+        if (key && !cur) cur = { key, seg: { depth: d, row: lane.base + d - 1, startHi: hi, endHi: hi, name: frame.name || '(anonymous)', active, flow: lane.id, frame } };
+        if (cur) cur.seg.endHi = hi;
+      }
+      if (cur) segments.push(cur.seg);
+    }
+  }
+  return { segments, rows: base, lanes };
+}
+
+/**
  * バー 1 本分の HTML コンテンツを構築する。
  * トレースイベント ev（バー末尾の humanStep）から変数スナップショットを取得し、
  * depth に対応するフレームの「実引数付き関数名＋変数一覧」を返す。
@@ -167,7 +218,20 @@ export class Lifetime extends BaseView {
     this.#hiToX      = null;
 
     const trace = builder ? builder.trace : [];
-    const { segments, maxDepth } = buildFlameSegments(trace, this.#humanSteps);
+    // 実行の流れ（ゴルーチンなど）があれば、流れごとのレーンに分ける（行 = レーンの中の深さ。流れがなければ行 = 深さ）
+    const hasFlows = this.#humanSteps.some(si => trace[si]?.flows);
+    const flowSegs = hasFlows ? buildFlowSegments(trace, this.#humanSteps) : null;
+    const { segments, maxDepth } = flowSegs
+      ? { segments: flowSegs.segments, maxDepth: flowSegs.rows - 1 }
+      : buildFlameSegments(trace, this.#humanSteps);
+    const rowOf = (seg) => seg.row ?? seg.depth;
+    /** 行の左の見出し（流れがあれば、レーンの最初の段に流れの名前） */
+    const rowLabel = (r) => {
+      const lane = flowSegs?.lanes.find(l => r >= l.base && r < l.base + l.depth);
+      if (!lane) return String(r);
+      return r === lane.base ? lane.label : String(r - lane.base + 1);
+    };
+    const LW = hasFlows ? 92 : LABEL_W;
     const N = this.#humanSteps.length;
 
     if (N === 0 || segments.length === 0) {
@@ -194,23 +258,23 @@ export class Lifetime extends BaseView {
     }
     // Cap at 3× MIN_CHART_W to avoid excessive horizontal scroll
     const CHART_W = Math.min(neededW, MIN_CHART_W * 3);
-    const svgW    = LABEL_W + CHART_W + 12;
+    const svgW    = LW + CHART_W + 12;
     const svgH    = PAD_T + rows * ROW_H + PAD_B;
 
     this.#svgEl.setAttribute('width',   svgW);
     this.#svgEl.setAttribute('height',  svgH);
     this.#svgEl.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
 
-    const hiToX    = (hi) => LABEL_W + (hi / MAX_HI) * CHART_W;
-    const depthToY = (d)  => PAD_T + (maxDepth - d) * ROW_H;
+    const hiToX    = (hi) => LW + (hi / MAX_HI) * CHART_W;
+    const depthToY = (d)  => PAD_T + (maxDepth - d) * ROW_H;   // d は行（流れがなければ深さ）
     this.#hiToX = hiToX;
 
     // ── X 軸 ──────────────────────────────────────────────────────────────
     const axisG = svgEl('g', { class: 'lf-axis' });
     axisG.appendChild(svgEl('line', {
       class: 'lf-axis-line',
-      x1: LABEL_W, y1: PAD_T - 2,
-      x2: LABEL_W + CHART_W, y2: PAD_T - 2,
+      x1: LW, y1: PAD_T - 2,
+      x2: LW + CHART_W, y2: PAD_T - 2,
     }));
     const tickCount = Math.min(10, MAX_HI);
     for (let t = 0; t <= tickCount; t++) {
@@ -235,20 +299,20 @@ export class Lifetime extends BaseView {
       const y = depthToY(d);
       rowsG.appendChild(svgEl('line', {
         class: 'lf-row-sep',
-        x1: LABEL_W, y1: y, x2: LABEL_W + CHART_W, y2: y,
+        x1: LW, y1: y, x2: LW + CHART_W, y2: y,
       }));
       const depthLbl = svgEl('text', {
         class: 'lf-depth-label',
-        x: LABEL_W - 4, y: y + ROW_H * 0.5,
+        x: LW - 4, y: y + ROW_H * 0.5,
         'text-anchor': 'end',
       });
-      depthLbl.textContent = d;
+      depthLbl.textContent = rowLabel(d);
       rowsG.appendChild(depthLbl);
     }
     rowsG.appendChild(svgEl('line', {
       class: 'lf-row-sep',
-      x1: LABEL_W, y1: depthToY(0) + ROW_H,
-      x2: LABEL_W + CHART_W, y2: depthToY(0) + ROW_H,
+      x1: LW, y1: depthToY(0) + ROW_H,
+      x2: LW + CHART_W, y2: depthToY(0) + ROW_H,
     }));
     this.#svgEl.appendChild(rowsG);
 
@@ -256,13 +320,13 @@ export class Lifetime extends BaseView {
     const barsG = svgEl('g', { class: 'lf-bars' });
     for (const seg of segments) {
       const x1   = hiToX(seg.startHi);
-      const x2   = seg.endHi >= MAX_HI ? LABEL_W + CHART_W : hiToX(seg.endHi + 1);
+      const x2   = seg.endHi >= MAX_HI ? LW + CHART_W : hiToX(seg.endHi + 1);
       const barW = Math.max(2, x2 - x1);
-      const y    = depthToY(seg.depth);
+      const y    = depthToY(rowOf(seg));
 
       // 背景矩形
       const rectEl = svgEl('rect', {
-        class: 'lf-bar',
+        class: seg.active === false ? 'lf-bar lf-bar--inactive' : 'lf-bar',
         x: x1, y: y + 2,
         width: barW, height: ROW_H - 4,
         rx: 3, fill: depthColor(seg.depth),
@@ -282,7 +346,10 @@ export class Lifetime extends BaseView {
       contentEl.className = 'lf-bc';
 
       const endEv = trace[this.#humanSteps[seg.endHi]];
-      contentEl.innerHTML = buildBarHTML(seg, endEv);
+      // 動いていない流れの帯は、関数の名前と引数だけ（その流れの変数は、動いている間だけ記録している）
+      contentEl.innerHTML = seg.active === false
+        ? `<div class="lf-bc-name">${esc(formatFrameLabel(seg.frame))}</div>`
+        : buildBarHTML(seg, endEv);
 
       fo.appendChild(contentEl);
       barsG.appendChild(fo);
@@ -292,7 +359,7 @@ export class Lifetime extends BaseView {
     // ── カーソル線 ────────────────────────────────────────────────────────
     this.#cursorEl = svgEl('line', {
       class: 'lf-cursor',
-      x1: LABEL_W, x2: LABEL_W,
+      x1: LW, x2: LW,
       y1: PAD_T - 2, y2: depthToY(0) + ROW_H,
     });
     this.#svgEl.appendChild(this.#cursorEl);

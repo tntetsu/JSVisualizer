@@ -3369,3 +3369,6 @@ body {
 }
 .et-col-var--race { color: var(--warn, #b45309); }
 .et-flow-tag { color: var(--text-muted); font-size: 10px; }
+
+/* ライフタイムの流れのレーン（GoVisualizer の ADR-008 の 4）：動いていない流れの帯は薄く */
+.lf-bar--inactive { opacity: 0.3; }
