@@ -669,6 +669,10 @@ export class ExprTrace extends BaseView {
     if (cursor === this.#lastCursor) return;
     this.#lastCursor = cursor;
 
+    // スクロールは、全部の節の表示を書き換えてから、見えている最後の節（トレースの順に並ぶので一番内側。今評価している式）の
+    // アクティブ行だけに行う。節ごとに書き換えとスクロールを繰り返すと、見えている節の数だけレイアウトを計算し直し
+    // （止まらない再帰が 3,000 段で止まった後は 3,000 節）、10 秒ほどかかった（台帳 XR-021）
+    let toScroll = null;
     for (let si = 0; si < this.#sections.length; si++) {
       const { enterIdx, exitIdx, varNames } = this.#sections[si];
       const visible = cursor >= enterIdx && cursor <= exitIdx;
@@ -714,8 +718,9 @@ export class ExprTrace extends BaseView {
           }
         }
       }
-      rows[activeRow]?.el.scrollIntoView({ block: 'nearest' });
+      if (rows[activeRow]) toScroll = rows[activeRow].el;
     }
+    toScroll?.scrollIntoView({ block: 'nearest' });
   }
 
   reset() {

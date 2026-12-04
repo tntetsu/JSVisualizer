@@ -566,3 +566,43 @@ describe('TraceBuilder.buildControlFlow()', () => {
     expect(builder.buildControlFlow()).toBe(builder.buildControlFlow());
   });
 });
+
+// ── 深い再帰（台帳 XR-021・XR-030） ─────────────────────────────────────────
+
+describe('深い再帰の呼び出しツリー（JS のスタックを使わずにたどる。XR-021）', () => {
+  // f が自分を depth 回呼ぶトレース（callDepth が 1 ずつ増えてから 1 ずつ減る）
+  function chain(depth) {
+    const trace = [ev('enter', 'Program', 1, { callDepth: 0 })];
+    for (let d = 1; d <= depth; d++) trace.push(ev('enter', 'CallExpression', 2, { callDepth: d, callStack: [{ name: 'f', args: [d] }] }));   // 使うのは一番内側のフレームだけ
+    for (let d = depth - 1; d >= 0; d--) trace.push(ev('exit', 'CallExpression', 2, { callDepth: d, value: d }));
+    return trace;
+  }
+
+  test('50,000 段でも、cost と再帰ツリーを求められる', () => {
+    const b = new TraceBuilder(chain(50_000));
+    const [root] = b.buildCallTree();
+    expect(root.cost).toBe(50_000);
+    const [r] = b.buildRecursionTree();
+    expect(r.cost).toBe(50_000);
+    let n = r, d = 0;
+    while (n.children.length) { n = n.children[0]; d++; }
+    expect(d).toBe(49_999);
+    expect(n.cost).toBe(1);
+  });
+
+  test('cost は子の合計＋1、再帰ツリーは同じ名前の子だけ（子の並びの順）', () => {
+    const t = [ev('enter', 'Program', 1, { callDepth: 0 })];
+    const cs = (...names) => names.map(name => ({ name, args: [] }));
+    const call = (d, stack) => t.push(ev('enter', 'CallExpression', 2, { callDepth: d, callStack: stack }));
+    const ret = (d) => t.push(ev('exit', 'CallExpression', 2, { callDepth: d }));
+    call(1, cs('f')); call(2, cs('f', 'g')); ret(1); call(2, cs('f', 'f')); call(3, cs('f', 'f', 'f')); ret(2); ret(1); call(2, cs('f', 'f')); ret(1); ret(0);
+    const b = new TraceBuilder(t);
+    const [root] = b.buildCallTree();
+    expect(root.children.map(c => c.funcName)).toEqual(['g', 'f', 'f']);
+    expect(root.cost).toBe(5);
+    const [r] = b.buildRecursionTree();
+    expect(r.children.map(c => c.cost)).toEqual([2, 1]);
+    expect(r.cost).toBe(4);
+    expect(r.children[0]).not.toBe(root.children[1]);   // 絞り込みは写しを作る
+  });
+});

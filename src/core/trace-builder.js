@@ -7,6 +7,7 @@
 
 import { flattenEnv, BUILTIN_NAMES } from '../utils/format.js';
 import { getLanguage } from '../lang/index.js';
+import { walkPost } from './tree-walk.js';
 
 /** 関数・クラス値か判定（列/変数に載せない対象） */
 function isFunctionVal(v) {
@@ -237,7 +238,8 @@ export class TraceBuilder {
    * @returns {number}
    */
   #computeCost(node) {
-    node.cost = 1 + node.children.reduce((s, c) => s + this.#computeCost(c), 0);
+    // 帰りがけ順で、子の cost を先に求める（深い再帰でも JS のスタックを使わない。XR-021）
+    walkPost([node], n => { n.cost = 1 + n.children.reduce((s, c) => s + c.cost, 0); });
     return node.cost;
   }
 
@@ -255,12 +257,20 @@ export class TraceBuilder {
 
     const fullRoots = this.#buildFullCallTree();
 
-    // 再帰的フィルタリング: 同名関数の子のみ保持
-    function filterRecursive(node) {
-      const recursiveChildren = node.children
-        .filter(c => c.funcName === node.funcName)
-        .map(c => filterRecursive(c));
-      return { ...node, children: recursiveChildren };
+    // 再帰的フィルタリング: 同名関数の子のみ保持（明示的なスタックで写す。深い再帰でも JS のスタックを使わない。XR-021）
+    function filterRecursive(root) {
+      const top = { ...root, children: [] };
+      const stack = [[root, top]];
+      while (stack.length) {
+        const [node, copy] = stack.pop();
+        for (const c of node.children) {
+          if (c.funcName !== node.funcName) continue;
+          const cc = { ...c, children: [] };
+          copy.children.push(cc);
+          stack.push([c, cc]);
+        }
+      }
+      return top;
     }
 
     // 再帰的な子を持つルートのみ保持

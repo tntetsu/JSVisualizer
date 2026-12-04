@@ -12,6 +12,7 @@
 import { vm, truncLiteral, wrapItems } from '../../utils/value-model.js';
 import { BaseView } from '../base-view.js';
 import { t }        from '../../i18n.js';
+import { walkPre, walkPost } from '../../core/tree-walk.js';
 
 const SVG_NS  = 'http://www.w3.org/2000/svg';
 const NODE_W  = 160;   // 引数表示のため幅を拡大
@@ -74,42 +75,55 @@ function fmtRet(val) {
   return `→ ${fmtArg(val)}`;
 }
 
-/** サブツリー幅（px）を再帰計算 */
+// 深い再帰（3,000 段など）でも JS のスタックを使わないように、ツリーは明示的なスタックでたどる（core/tree-walk.js。台帳 XR-021）
+
+/** サブツリー幅（px）を帰りがけ順でまとめて求める（id → 幅） */
+function subtreeWidths(root) {
+  const sw = new Map();
+  walkPost([root], node => {
+    if (node.children.length === 0) { sw.set(node.id, NODE_W); return; }
+    const childrenW = node.children.reduce((s, c) => s + sw.get(c.id), 0);
+    sw.set(node.id, childrenW + (node.children.length - 1) * COL_GAP);
+  });
+  return sw;
+}
+
+/** サブツリー幅（px） */
 function calcSubtreeWidth(node) {
-  if (node.children.length === 0) return NODE_W;
-  const childrenW = node.children.reduce((s, c) => s + calcSubtreeWidth(c), 0);
-  return childrenW + (node.children.length - 1) * COL_GAP;
+  return subtreeWidths(node).get(node.id);
 }
 
 /**
- * ノード中心座標を計算して positions Map に格納する
- * @param {Object} node
+ * ノード中心座標を計算して positions Map に格納する（行きがけ順）
+ * @param {Object} root
  * @param {Map}    positions  id → {cx, cy}
  * @param {number} depth      ツリー深さ
  * @param {number} left       このサブツリーの左端 px
  */
-function assignPositions(node, positions, depth, left) {
-  const w  = calcSubtreeWidth(node);
-  const cx = left + w / 2;
-  const cy = PAD_Y + depth * (NODE_H + ROW_GAP) + NODE_H / 2;
-  positions.set(node.id, { cx, cy });
+function assignPositions(root, positions, depth, left) {
+  const sw = subtreeWidths(root);
+  const stack = [{ node: root, depth, left }];
+  while (stack.length) {
+    const { node, depth: d, left: l } = stack.pop();
+    const w  = sw.get(node.id);
+    const cx = l + w / 2;
+    const cy = PAD_Y + d * (NODE_H + ROW_GAP) + NODE_H / 2;
+    positions.set(node.id, { cx, cy });
 
-  let childLeft = left;
-  for (const child of node.children) {
-    const childW = calcSubtreeWidth(child);
-    assignPositions(child, positions, depth + 1, childLeft);
-    childLeft += childW + COL_GAP;
+    let childLeft = l;
+    const kids = [];
+    for (const child of node.children) {
+      kids.push({ node: child, depth: d + 1, left: childLeft });
+      childLeft += sw.get(child.id) + COL_GAP;
+    }
+    for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
   }
 }
 
 /** ツリーの最大深さ */
 function getMaxDepth(roots) {
   let d = 0;
-  function walk(node, depth) {
-    if (depth > d) d = depth;
-    node.children.forEach(c => walk(c, depth + 1));
-  }
-  roots.forEach(r => walk(r, 0));
+  walkPre(roots, (node, depth) => { if (depth > d) d = depth; });
   return d;
 }
 
@@ -307,10 +321,6 @@ export class RecursionTree extends BaseView {
 
   /** ツリーを DFS で走査してコールバックを呼ぶ */
   #walkNodes(roots, fn) {
-    function walk(node) {
-      fn(node);
-      node.children.forEach(walk);
-    }
-    roots.forEach(walk);
+    walkPre(roots, node => fn(node));
   }
 }
