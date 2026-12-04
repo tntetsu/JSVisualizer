@@ -1368,6 +1368,16 @@ body {
   color: var(--accent);
 }
 
+/* ジェネレーターと next() を呼んだ流れのつなぎ目（GoVisualizer の ADR-010 の 2） */
+.scv-flow-join {
+  margin: 2px 0 8px;
+  padding-top: 4px;
+  font-size: 11px;
+  font-family: monospace;
+  color: var(--accent);
+  border-top: 2px dashed var(--accent);
+}
+
 /* データ競合の候補（GoVisualizer の ADR-009 の 3） */
 .scv-race {
   margin: 0 0 8px;

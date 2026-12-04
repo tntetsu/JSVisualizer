@@ -33,6 +33,8 @@ const STRINGS = {
     'race-read':             '読み込み',
     'race-prev':             '先の',
     'flow-leak':             'リーク（main が終わったときに残っていた）',
+    'flow-join':             '上はジェネレーター、下は next() を呼んだ流れ',
+    'flow-join-title':       'ジェネレーター（Go の iter.Pull のコルーチン）は、next() を呼んだ流れのスタックの上につながって動き、yield で止まると切り離される',
     // ── ExprTrace ビュー ──────────────────────────────────────
     'exprtrace-col-expr':    '式',
     'exprtrace-empty':       '式評価ステップが検出されませんでした',
@@ -104,6 +106,8 @@ const STRINGS = {
     'race-read':             'read',
     'race-prev':             'previous ',
     'flow-leak':             'leaked (left when main ended)',
+    'flow-join':             'generator above, the flow that called next() below',
+    'flow-join-title':       'A generator (in Go, the coroutine of iter.Pull) runs on top of the stack of the flow that called next(), and is detached when it stops at yield',
     'exprtrace-col-expr':    'Expression',
     'exprtrace-empty':       'No expression evaluation steps detected',
     'exectrace-empty':       'No steps',

@@ -115,13 +115,26 @@ export class CallStackView extends BaseView {
 
     let html = '';
     const g = globalScopeOptions();
+    // next() でつながっているジェネレーター（GoVisualizer の ADR-010 の 2）：callStack の base から上がジェネレーターのフレーム。
+    // 呼んだ側の一番上のフレームの前に、つなぎ目の線を引く
+    const running = state.flows?.find(f => f.id === state.flow);
+    const joinAt = running?.joinedTo && running.base > 0 ? callStack?.[running.base - 1] : null;
     for (const { label, vars, isInnermost, frame, callStack: cs } of displayScopes) {
       if (label === 'global' && g.hideEmpty && Object.keys(vars).filter(k => !BUILTIN_NAMES.has(k)).length === 0) continue;
+      if (joinAt && frame === joinAt) html += this.#renderJoin(state, running);
       const displayLabel = label === 'global' ? (g.label ?? 'Global') : label;
       html += this.#renderFrame(displayLabel, vars, changed, { active: isInnermost, frame, callStack: cs, raceVars: new Set(state.raceVars ?? []) });
     }
     const flows = this.#renderFlows(state);
     this.#callstackEl.innerHTML = this.#renderRaces(state) + flows.running + (html || '<p class="placeholder">—</p>') + flows.others;
+  }
+
+  /** ジェネレーターと、next() を呼んだ流れのつなぎ目 */
+  #renderJoin(state, running) {
+    const label = getLanguage().flowLabel ?? (f => `${f.kind} ${f.id}`);
+    const caller = state.flows.find(f => f.id === running.joinedTo);
+    const who = caller ? `${label(caller)} · ${caller.name}` : '';
+    return `<div class="scv-flow-join" title="${esc(t('flow-join-title'))}">▲ next() — ${esc(t('flow-join'))}${who ? ` · ${esc(who)}` : ''}</div>`;
   }
 
   /** このイベントで見つかったデータ競合の候補（GoVisualizer の ADR-009 の 3）：どの行とどの行がぶつかったか */
@@ -151,7 +164,8 @@ export class CallStackView extends BaseView {
       <label class="scv-follow" title="${esc(t('flow-follow-title'))}"><input type="checkbox" class="scv-follow-input" data-flow="${running.id}"${checked}> ${esc(t('flow-follow'))}</label>${following}</div>`;
     let html = '<div class="scv-flows">';
     for (const f of flows) {
-      if (f.id === flow) continue;
+      // 動いている流れと、それが next() でつながっている呼んだ側の流れ（フレームはつなげて上に描いた）
+      if (f.id === flow || f.id === running.joinedTo) continue;
       const st = f.state === 'waiting' && f.wait ? `waiting: ${f.wait}` : f.state;
       // 終わった時点で止まったままの流れ（リーク）
       const leaked = state.done && f.state !== 'done';
