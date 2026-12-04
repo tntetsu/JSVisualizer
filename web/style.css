@@ -1368,6 +1368,32 @@ body {
   color: var(--accent);
 }
 
+/* データ競合の候補（GoVisualizer の ADR-009 の 3） */
+.scv-race {
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-family: monospace;
+  color: var(--warn, #b45309);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+}
+
+.var-row--race .race-mark {
+  color: var(--warn, #b45309);
+  margin-right: 3px;
+}
+
+.scv-flow--leak {
+  opacity: 1;
+  border-color: var(--warn, #b45309);
+}
+
+.scv-flow--leak .scv-frame-badge {
+  color: var(--warn, #b45309);
+  border-color: currentColor;
+}
+
 .scv-follow {
   margin-left: 10px;
   color: var(--text-muted);

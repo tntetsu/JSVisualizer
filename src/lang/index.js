@@ -55,6 +55,8 @@
  * @property {(v: any) => [string, string]} brackets  かっこ（JS: [ ]・{ }）
  * @property {(v: any) => boolean} [onHeap]  スカラーでも、メモリのビューでヒープの箱として置いて矢印で指す値か（省略できる。
  *   Java の String：同じリテラルは同じ箱、new String(…) は別の箱になり、== の違いが見える）。箱の見出しは label(v)
+ * @property {(v: any) => Array<[string|number, any]>|null} [heapCells]  onHeap の値の箱の中に並べるマス（省略できる。省略すると値の書き方 1 つ。
+ *   Go のチャネル：バッファのマスと、待っている流れ。GoVisualizer の ADR-009 の 4）
  * @property {boolean} [padMapping]  mapping・object のかっこの内側に空白を入れる書き方の箇所で、空白を入れるか（既定 true。
  *   JS: { a: 1 }、Python: {'a': 1}）。utils/value-model.js の wrapItems() が使う
  * @property {(event: object) => any[]} [unreachable]  変数から指されていないが、メモリのビューのヒープの側に描く値（省略できる。

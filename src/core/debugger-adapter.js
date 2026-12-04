@@ -87,6 +87,9 @@ function detectChanges(prev, curr) {
  * @property {Object[]|null} flows         実行の流れ（ゴルーチンなど）が 2 つ以上あるときの全部の流れ（GoVisualizer の ADR-008）。
  *   { id, name, kind, state, wait, loc, createdAt, callStack }。動いている流れは callStack・loc が null（コールスタックは上の callStack）
  * @property {number|null}   flow          動いている流れの番号（flows がないときは null）
+ * @property {Object[]|null} races         このイベントで見つかったデータ競合の候補（GoVisualizer の ADR-009 の 3）。
+ *   { name, write, line, flow, prev: { write, line, flow } }
+ * @property {string[]}      raceVars      トレース全体で、データ競合の候補になった変数の名前（ビューが印を付ける）
  * @property {string[]}      changedVars   前ステップから変化した変数名
  * @property {Object[]}      consoleOutput 現在 cursor までのコンソール出力
  * @property {boolean}       done          実行完了フラグ
@@ -96,6 +99,18 @@ function detectChanges(prev, curr) {
 export class DebuggerAdapter extends EventTarget {
   /** @type {JSDebugger|null} */
   #dbg = null;
+
+  /** トレース全体のデータ競合の候補の変数の名前（トレースごとに 1 回だけ求める） */
+  #raceVars = { dbg: null, names: [] };
+
+  #raceVarsOf() {
+    if (this.#raceVars.dbg !== this.#dbg) {
+      const names = new Set();
+      for (const ev of this.#dbg?.trace ?? []) for (const r of ev.races ?? []) names.add(r.name);
+      this.#raceVars = { dbg: this.#dbg, names: [...names] };
+    }
+    return this.#raceVars.names;
+  }
 
   /** @type {Map<string, any>} 前ステップの変数マップ（差分検出用） */
   #prevFlat = new Map();
@@ -261,6 +276,8 @@ export class DebuggerAdapter extends EventTarget {
       globalBlockVars: snap?.globalBlockVars ?? {},
       flows:         snap?.flows ?? null,
       flow:          snap?.flow ?? null,
+      races:         snap?.races ?? null,
+      raceVars:      this.#raceVarsOf(),
       changedVars,
       consoleOutput: joinConsoleLines(this.#dbg.getConsoleOutput()),
       done:          this.#dbg.isDone(),

@@ -112,8 +112,11 @@ export function buildHeap(scopes, extra = []) {
     // エントリを先に push してから entries を埋める（循環参照対策）
     const entry = { id, ref: v, label: heapLabel(v), entries: [] };
     heap.push(entry);
-    if (isHeapScalar(v)) {   // 中身はその値の書き方 1 つ（"hello"）
-      entry.scalar = true;
+    if (isHeapScalar(v)) {
+      // 言語プロファイルが箱の中のマスを返すなら、マスを並べる（Go のチャネル：バッファのマスと待っている流れ。GoVisualizer の ADR-009 の 4）
+      const cells = vm().heapCells?.(v);
+      if (cells) { for (const [k, x] of cells) entry.entries.push({ key: k, val: x, heapId: null }); return id; }
+      entry.scalar = true;   // 中身はその値の書き方 1 つ（"hello"）
       return id;
     }
 

@@ -72,7 +72,7 @@ export class CallStackView extends BaseView {
 
   // ── 内部レンダリング ──────────────────────────────────────────────────────
 
-  #renderFrame(label, vars, changed, { active = false, frame = null, callStack = [] } = {}) {
+  #renderFrame(label, vars, changed, { active = false, frame = null, callStack = [], raceVars = new Set() } = {}) {
     const entries = Object.entries(vars).filter(([k]) => !BUILTIN_NAMES.has(k));
     let html = `<div class="scv-frame${active ? ' scv-frame--active' : ''}">
       <div class="scv-frame-header">
@@ -84,8 +84,9 @@ export class CallStackView extends BaseView {
     } else {
       for (const [name, val] of entries) {
         const flash = changed.has(name) ? ' var-row--changed' : '';
-        html += `<div class="var-row${flash}">
-          <span class="var-name">${varTypeHtml(name, frame, callStack)}${esc(name)}</span>
+        const race = raceVars.has(name);
+        html += `<div class="var-row${flash}${race ? ' var-row--race' : ''}"${race ? ` title="${esc(t('race-var'))}"` : ''}>
+          <span class="var-name">${race ? '<span class="race-mark">⚠</span>' : ''}${varTypeHtml(name, frame, callStack)}${esc(name)}</span>
           <span class="var-eq">=</span>
           ${formatValue(val)}
         </div>`;
@@ -117,10 +118,20 @@ export class CallStackView extends BaseView {
     for (const { label, vars, isInnermost, frame, callStack: cs } of displayScopes) {
       if (label === 'global' && g.hideEmpty && Object.keys(vars).filter(k => !BUILTIN_NAMES.has(k)).length === 0) continue;
       const displayLabel = label === 'global' ? (g.label ?? 'Global') : label;
-      html += this.#renderFrame(displayLabel, vars, changed, { active: isInnermost, frame, callStack: cs });
+      html += this.#renderFrame(displayLabel, vars, changed, { active: isInnermost, frame, callStack: cs, raceVars: new Set(state.raceVars ?? []) });
     }
     const flows = this.#renderFlows(state);
-    this.#callstackEl.innerHTML = flows.running + (html || '<p class="placeholder">—</p>') + flows.others;
+    this.#callstackEl.innerHTML = this.#renderRaces(state) + flows.running + (html || '<p class="placeholder">—</p>') + flows.others;
+  }
+
+  /** このイベントで見つかったデータ競合の候補（GoVisualizer の ADR-009 の 3）：どの行とどの行がぶつかったか */
+  #renderRaces(state) {
+    if (!state.races?.length) return '';
+    const label = getLanguage().flowLabel ?? (f => `${f.kind} ${f.id}`);
+    const who = (id) => esc(label(state.flows?.find(f => f.id === id) ?? { kind: 'flow', id }));
+    const kind = (w) => esc(t(w ? 'race-write' : 'race-read'));
+    return state.races.map(r => `<div class="scv-race">⚠ ${esc(t('race-found'))}: <b>${esc(r.name)}</b> — `
+      + `${kind(r.write)} line ${r.line} (${who(r.flow)}) ↔ ${esc(t('race-prev'))}${kind(r.prev.write)} line ${r.prev.line} (${who(r.prev.flow)})</div>`).join('');
   }
 
   /**
@@ -141,13 +152,16 @@ export class CallStackView extends BaseView {
     let html = '<div class="scv-flows">';
     for (const f of flows) {
       if (f.id === flow) continue;
-      const state = f.state === 'waiting' && f.wait ? `waiting: ${f.wait}` : f.state;
+      const st = f.state === 'waiting' && f.wait ? `waiting: ${f.wait}` : f.state;
+      // 終わった時点で止まったままの流れ（リーク）
+      const leaked = state.done && f.state !== 'done';
+      const badge = leaked ? `${t('flow-leak')} · ${st}` : st;
       const where = f.loc && f.state !== 'done' ? ` · line ${f.loc.line}` : '';
       const frames = (f.callStack ?? []).slice().reverse().map(fr => `<div class="scv-flow-frame">${esc(formatFrameLabel(fr))}</div>`).join('');
-      html += `<div class="scv-frame scv-flow scv-flow--${esc(f.state)}">
+      html += `<div class="scv-frame scv-flow scv-flow--${esc(f.state)}${leaked ? ' scv-flow--leak' : ''}">
         <div class="scv-frame-header">
           <span class="scv-frame-name">${esc(label(f))} · ${esc(f.name)}</span>
-          <span class="scv-frame-badge">${esc(state)}${esc(where)}</span>
+          <span class="scv-frame-badge">${esc(badge)}${esc(where)}</span>
         </div>
         ${frames ? `<div class="scv-vars">${frames}</div>` : ''}
       </div>`;
