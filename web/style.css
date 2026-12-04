@@ -3242,6 +3242,37 @@ body {
   font-size: 10px;
   font-weight: 600;
 }
+/* 一番内側でないフレームのスライスの帯は薄く（再帰の別の段の同じ名前を見分ける）。フレームにマウスを載せると濃く（ADR-006 の追記） */
+.mv-slice-band--other {
+  opacity: 0.3;
+}
+.mv-slice-band--cap.mv-slice-band--other {
+  opacity: 0.25;
+}
+.mv-slice-band--hover,
+.mv-slice-band--cap.mv-slice-band--hover {
+  opacity: 1;
+  stroke-width: 2.5;
+}
+/* Go の長い配列は 10 個ずつの行に折り返す（列の位置をそろえる。ADR-006 の追記） */
+.mv-cells-rows {
+  display: grid;
+  grid-template-columns: repeat(10, max-content);
+}
+.mv-inline-box.mv-cells-rows {
+  display: inline-grid;
+}
+.mv-cells-rows {
+  column-gap: 2px;
+}
+.mv-cells-rows > .mv-heap-cell {
+  padding: 1px 3px;
+  margin-right: 0;
+}
+/* 帯の右に変数の名前を書く余白 */
+.mv-cells-rows.mv-sliced {
+  padding-right: 34px;
+}
 
 /* ── ObjectGraph (.og-*) ────────────────────────────────────────────────── */
 

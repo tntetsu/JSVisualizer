@@ -69,6 +69,14 @@ const sliceOf = (v) => vm().slice?.(v) ?? null;
 const slicePointer = (sl) => ({ target: sl.target, key: sl.cap > 0 ? sl.offset : null });
 /** 範囲の帯 1 本の高さ（px） */
 const BAND_H = 11;
+/**
+ * 配列の箱に描くマスの数の上限。スライスを持つ言語（Go）は 100 個まで描き、10 個ずつの行に折り返す
+ * （スライスは元の配列の後ろの方を指すことがあり、24 個で切ると矢印と帯の先がなくなる。GoVisualizer の ADR-006 の追記）。
+ * 持たない言語（JS・Python・Java・C/C++）は今までどおり 24 個を 1 行に
+ */
+const seqLimit = () => (typeof vm().slice === 'function' ? 100 : 24);
+/** 折り返す行のマスの数（スライスを持つ言語だけ） */
+const ROW_CELLS = 10;
 
 /** 矢印の先を示す属性（箱の全体：data-ref-heap、箱の中のマス：data-ref-cell、変数：data-ref-var） */
 function pointerAttrs(p, refMap) {
@@ -121,7 +129,7 @@ export function buildHeap(scopes, extra = []) {
     }
 
     const isArr    = vm().kind(v) === 'sequence';
-    const rawEntries = vm().entries(v).slice(0, isArr ? 24 : 12);
+    const rawEntries = vm().entries(v).slice(0, isArr ? seqLimit() : 12);
 
     for (const [k, x] of rawEntries) {
       const childId = depth < 5 ? register(x, depth + 1) : null;
@@ -226,6 +234,8 @@ export class MemoryView extends BaseView {
     this.#stackEl  = container.querySelector('.mv-stack-content');
     this.#heapEl   = container.querySelector('.mv-heap-content');
     this.#svgEl    = container.querySelector('.mv-arrows');
+    this.#stackEl.addEventListener('mouseover', (e) => this.#hoverFrame(e));
+    this.#stackEl.addEventListener('mouseleave', (e) => this.#hoverFrame(e));
   }
 
   update(state) {
@@ -290,7 +300,9 @@ export class MemoryView extends BaseView {
 
     const displayScopes = mergeScopesForDisplay(scopes, callStack ?? [], frameEnvs, globalBlockVars);
 
+    let fi = -1;
     for (const { label, vars, isInnermost, frame, callStack: cs } of displayScopes) {
+      fi++;
       const entries = Object.entries(vars).filter(([k]) => !BUILTIN_NAMES.has(k));
 
       // 変数なし かつ グローバルでもない外側フレームはスキップ。グローバルも、言語プロファイルが
@@ -298,7 +310,9 @@ export class MemoryView extends BaseView {
       const g = globalScopeOptions();
       if (entries.length === 0 && (label !== 'global' || g.hideEmpty)) continue;
 
-      html += `<div class="mv-frame${isInnermost ? ' mv-frame--top' : ''}">
+      // フレームの番号は、スライスの帯をフレームと結ぶのに使う（スライスを持つ言語だけ。ほかの言語の HTML は今までどおり）
+      const fiAttr = typeof vm().slice === 'function' ? ` data-frame-index="${fi}"` : '';
+      html += `<div class="mv-frame${isInnermost ? ' mv-frame--top' : ''}"${fiAttr}>
         <div class="mv-frame-name">${esc(label === 'global' ? (g.label ?? label) : label)}</div>
         <div class="mv-frame-vars">`;
 
@@ -313,7 +327,7 @@ export class MemoryView extends BaseView {
           const sl = sliceOf(val);
           if (sl) {
             // スライス（Go）：len・cap・ptr の 3 マス（ptr を右端に。右へ出る矢印が len・cap を横切らない）。ptr から元の配列のマスへ矢印、元の配列の下に範囲の帯（ADR-006）
-            if (sl.target && refMap.has(sl.target)) this.#bands.push({ id: refMap.get(sl.target), name, offset: sl.offset, len: sl.len, cap: sl.cap });
+            if (sl.target && refMap.has(sl.target)) this.#bands.push({ id: refMap.get(sl.target), name, offset: sl.offset, len: sl.len, cap: sl.cap, frame: fi, current: !!isInnermost });
             html += `<div class="mv-var-row mv-var-row--slice${changedCls}" data-var="${varKey}">
             ${nameHtml}
             <span class="mv-slice-header"><span class="mv-heap-cell" data-slice-len="${sl.len}"><span class="mv-cell-key">len</span><span class="mv-cell-val">${sl.len}</span></span><span class="mv-heap-cell" data-slice-cap="${sl.cap}"><span class="mv-cell-key">cap</span><span class="mv-cell-val">${sl.cap}</span></span><span class="mv-heap-cell mv-heap-cell--ref mv-slice-ptr"${pointerAttrs(slicePointer(sl), refMap)}><span class="mv-ref-indicator">ptr</span></span></span>
@@ -332,7 +346,7 @@ export class MemoryView extends BaseView {
             this.#inline.add(id);
             html += `<div class="mv-var-row mv-var-row--box${changedCls}" data-var="${varKey}">
             ${nameHtml}
-            <span class="mv-inline-box" data-heap-id="${id}">${this.#cellsHtml(heap[id], heap, refMap)}</span>
+            <span class="mv-inline-box${this.#rowsCls(heap[id])}" data-heap-id="${id}">${this.#cellsHtml(heap[id], heap, refMap)}</span>
           </div>`;
             continue;
           }
@@ -365,6 +379,12 @@ export class MemoryView extends BaseView {
     this.#stackEl.innerHTML = html || '<p class="placeholder">—</p>';
   }
 
+  /** 配列の箱のマスを 10 個ずつの行に折り返す印（スライスを持つ言語で、マスが 10 個を超える配列だけ。ADR-006 の追記） */
+  #rowsCls(item) {
+    if (typeof vm().slice !== 'function' || !item || item.scalar || vm().kind(item.ref) !== 'sequence') return '';
+    return item.entries.length > ROW_CELLS ? ' mv-cells-rows' : '';
+  }
+
   /** ヒープ要素 item が、ほかの箱の中に描かれる（C の 2 次元配列の行など）か */
   #isInside(item, heap) {
     return heap.some(h => h !== item && h.entries.some(e => e.heapId === item.id) && drawnInside(item.ref));
@@ -390,7 +410,7 @@ export class MemoryView extends BaseView {
         html += `<span class="mv-heap-cell mv-heap-cell--ref" data-cell-key="${k}"${pointerAttrs(slicePointer(sl), refMap)}>${keyHtml}<span class="mv-ref-indicator">len ${sl.len} cap ${sl.cap}</span></span>`;
       } else if (heapId !== null && heapId !== undefined && drawnInside(val)) {
         this.#inline.add(heapId);
-        html += `<span class="mv-heap-cell mv-heap-cell--box" data-cell-key="${k}">${keyHtml}<span class="mv-inline-box" data-heap-id="${heapId}">${this.#cellsHtml(heap[heapId], heap, refMap)}</span></span>`;
+        html += `<span class="mv-heap-cell mv-heap-cell--box" data-cell-key="${k}">${keyHtml}<span class="mv-inline-box${this.#rowsCls(heap[heapId])}" data-heap-id="${heapId}">${this.#cellsHtml(heap[heapId], heap, refMap)}</span></span>`;
       } else if (heapId !== null && heapId !== undefined) {
         html += `<span class="mv-heap-cell mv-heap-cell--ref" data-cell-key="${k}" data-ref-heap="${heapId}">${keyHtml}<span class="mv-ref-indicator">→#${heapId}</span></span>`;
       } else if (ptr) {
@@ -411,7 +431,8 @@ export class MemoryView extends BaseView {
       for (const [k, cell] of byKey) if (!used.has(k)) html += cell;
     }
     const seqLen = item.ref && vm().kind(item.ref) === 'sequence' ? vm().length(item.ref) : 0;
-    if (seqLen > 24) html += `<span class="mv-heap-overflow">+${seqLen - 24}…</span>`;
+    const lim = seqLimit();
+    if (seqLen > lim) html += `<span class="mv-heap-overflow">+${seqLen - lim}…</span>`;
     return html;
   }
 
@@ -429,7 +450,7 @@ export class MemoryView extends BaseView {
       const shown = heap.filter(item => !this.#inline.has(item.id) && !this.#isInside(item, heap));
       const box = (item) => `<div class="mv-heap-obj${isStale(item.ref) ? ' mv-heap-obj--stale' : ''}${isLeaked(item.ref) ? ' mv-heap-obj--leaked' : ''}" data-heap-id="${item.id}">
         <div class="mv-heap-title">#${item.id} ${esc(item.label)}</div>
-        <div class="mv-heap-cells">${this.#cellsHtml(item, heap, this.#refMap)}</div></div>`;
+        <div class="mv-heap-cells${this.#rowsCls(item)}">${this.#cellsHtml(item, heap, this.#refMap)}</div></div>`;
       // 言語プロファイルが区分（heapSection）を返す箱は、HEAP の箱のあとに、区分の小見出しの下に描く
       // （C の文字列リテラルは静的な領域にあり、ヒープではない。ADR-056 の追記）
       const sections = new Map();
@@ -502,41 +523,78 @@ export class MemoryView extends BaseView {
       if (!cells) continue;
       cells.classList.add('mv-sliced');
       cells.style.paddingBottom = `${4 + n * BAND_H}px`;
+      // 折り返した箱は、行と行のあいだにも帯の余白を取る（帯を行ごとに分けて描く）
+      if (cells.classList.contains('mv-cells-rows')) cells.style.rowGap = `${4 + n * BAND_H}px`;
     }
   }
 
-  /** 元の配列の下に、変数のスライスごとの帯（offset 番から len までは実線、cap の終わりまでは点線。右に変数の名前） */
+  /**
+   * 元の配列の下に、変数のスライスごとの帯（offset 番から len までは実線、cap の終わりまでは点線。右に変数の名前）。
+   * マスを折り返した箱は、行ごとに分けて描く。一番内側のフレームの帯は濃く、ほかのフレームの帯は薄く描く
+   * （再帰の別の段の同じ名前の帯を見分ける。フレームにマウスを載せると、そのフレームの帯が濃くなる。ADR-006 の追記）
+   */
   #drawBands(containerRect) {
     const row = new Map();   // 箱ごとの、何本目の帯か
+    const fade = this.#bands.some(b => !b.current) && this.#bands.some(b => b.current);
     for (const b of this.#bands) {
       if (b.cap <= 0) continue;
       const cells = this.#bandBox(b.id);
       if (!cells) continue;
       const k = row.get(b.id) ?? 0;
       row.set(b.id, k + 1);
-      const cellAt = (i) => [...cells.children].find(c => c.dataset.cellKey === String(i)) ?? null;
-      const keys = [...cells.children].map(c => Number(c.dataset.cellKey)).filter(Number.isInteger);
-      const last = Math.max(...keys);
-      const first = cellAt(b.offset);
-      if (!first) continue;
-      const lenEnd = b.len > 0 ? cellAt(Math.min(b.offset + b.len - 1, last)) : null;
-      const capEnd = cellAt(Math.min(b.offset + b.cap - 1, last));
+      const byKey = new Map();
+      for (const c of cells.children) if (c.dataset.cellKey !== undefined && Number.isInteger(Number(c.dataset.cellKey))) byKey.set(Number(c.dataset.cellKey), c);
+      if (!byKey.has(b.offset)) continue;
+      const last = Math.max(...byKey.keys());
+      const lenEnd = b.len > 0 ? Math.min(b.offset + b.len - 1, last) : -1;
+      const capEnd = Math.min(b.offset + b.cap - 1, last);
       const box = cells.getBoundingClientRect();
       const pad = parseFloat(cells.style.paddingBottom) || 0;
-      const y = box.bottom - pad + 2 + k * BAND_H + BAND_H / 2 - containerRect.top;
-      const x0 = first.getBoundingClientRect().left - containerRect.left;
-      const xl = lenEnd ? lenEnd.getBoundingClientRect().right - containerRect.left : x0;
-      const xc = capEnd.getBoundingClientRect().right - containerRect.left;
-      const seg = (x1, x2, cls) => {
-        if (x2 <= x1) return;
-        this.#svgEl.appendChild(svgEl('line', { class: cls, x1, y1: y, x2, y2: y, 'data-slice': b.name }));
-      };
-      this.#svgEl.appendChild(svgEl('line', { class: 'mv-slice-band', x1: x0, y1: y - 3, x2: x0, y2: y + 3, 'data-slice': b.name }));
-      seg(x0, xl, 'mv-slice-band');
-      seg(xl, xc, 'mv-slice-band mv-slice-band--cap');
-      const label = svgEl('text', { class: 'mv-slice-label', x: xc + 3, y: y + 3, 'data-slice': b.name });
+      const lastBottom = box.bottom - pad;
+      // 行ごとのまとまり：{ top, bottom, cells: [{ i, rect }] }
+      const lines = [];
+      for (let i = b.offset; i <= capEnd; i++) {
+        const c = byKey.get(i);
+        if (!c) continue;
+        const r = c.getBoundingClientRect();
+        const ln = lines[lines.length - 1];
+        if (ln && Math.abs(ln.top - r.top) < 2) { ln.cells.push({ i, r }); ln.bottom = Math.max(ln.bottom, r.bottom); }
+        else lines.push({ top: r.top, bottom: r.bottom, cells: [{ i, r }] });
+      }
+      const attrs = { 'data-slice': b.name, 'data-frame-index': b.frame };
+      const cls = (c) => c + (fade && !b.current ? ' mv-slice-band--other' : '');
+      let endX = 0, endY = 0;
+      lines.forEach((ln, li) => {
+        // 最後の行は箱の下の余白、ほかの行は行のあいだの余白に描く
+        const base = li === lines.length - 1 && lines[lines.length - 1].bottom >= lastBottom - 8 ? lastBottom : ln.bottom;
+        const y = base + 2 + k * BAND_H + BAND_H / 2 - containerRect.top;
+        const first = ln.cells[0], lastCell = ln.cells[ln.cells.length - 1];
+        const x0 = first.r.left - containerRect.left;
+        const lenCells = ln.cells.filter(c => c.i <= lenEnd);
+        const xl = lenCells.length ? lenCells[lenCells.length - 1].r.right - containerRect.left : x0;
+        const xc = lastCell.r.right - containerRect.left;
+        const seg = (x1, x2, c) => {
+          if (x2 <= x1) return;
+          this.#svgEl.appendChild(svgEl('line', { class: cls(c), x1, y1: y, x2, y2: y, ...attrs }));
+        };
+        if (li === 0) this.#svgEl.appendChild(svgEl('line', { class: cls('mv-slice-band'), x1: x0, y1: y - 3, x2: x0, y2: y + 3, ...attrs }));
+        seg(x0, xl, 'mv-slice-band');
+        seg(xl, xc, 'mv-slice-band mv-slice-band--cap');
+        endX = xc; endY = y;
+      });
+      if (!lines.length) continue;
+      const label = svgEl('text', { class: cls('mv-slice-label'), x: endX + 3, y: endY + 3, ...attrs });
       label.textContent = b.name;
       this.#svgEl.appendChild(label);
+    }
+  }
+
+  /** フレームにマウスを載せている間、そのフレームの帯を濃くする */
+  #hoverFrame(e) {
+    if (!this.#svgEl) return;
+    const f = e.type === 'mouseover' ? e.target.closest?.('.mv-frame')?.dataset.frameIndex : undefined;
+    for (const el of this.#svgEl.querySelectorAll('.mv-slice-band, .mv-slice-label')) {
+      el.classList.toggle('mv-slice-band--hover', f !== undefined && el.getAttribute('data-frame-index') === f);
     }
   }
 
