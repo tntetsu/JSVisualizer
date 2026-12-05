@@ -11,7 +11,8 @@
 import { BaseView }                      from '../base-view.js';
 import { formatValue, BUILTIN_NAMES, esc, mergeScopesForDisplay } from '../../utils/format.js';
 import { vm, isContainer, truncLiteral, varTypeHtml, globalScopeOptions } from '../../utils/value-model.js';
-import { t }                             from '../../i18n.js';
+import { t, getLang }                    from '../../i18n.js';
+import { getLanguage }                   from '../../lang/index.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -70,6 +71,8 @@ const sliceOf = (v) => vm().slice?.(v) ?? null;
  * yield で止まっているコルーチンは、HEAP に変数つきの箱で描き、next・stop の変数から矢印を引く
  */
 const flowOfVal = (v) => vm().flowOf?.(v) ?? null;
+/** 止まっている流れの箱の見出しの言葉（言語プロファイルの generatorFlows.word。既定は「コルーチン」。台帳 XR-031） */
+const coroWord = () => getLanguage().generatorFlows?.word?.[getLang()] ?? t('memoryview-coro');
 /** スライスの ptr が指す先（cap が 0 なら指すマスがないので、箱の見出し） */
 const slicePointer = (sl) => ({ target: sl.target, key: sl.cap > 0 ? sl.offset : null });
 /** 範囲の帯 1 本の高さ（px） */
@@ -264,7 +267,7 @@ export class MemoryView extends BaseView {
 
     this.#inline = new Set();
     this.#bands = [];
-    // yield で止まっているコルーチン（言語プロファイルが flowOf を持つ言語だけ）
+    // yield で止まっているコルーチン・ジェネレーター（言語プロファイルが flowOf を持つ言語だけ。Go・Python）
     this.#coros = new Map();
     if (typeof vm().flowOf === 'function') {
       for (const f of state.flows ?? []) if (f.vars && f.id !== state.flow) this.#coros.set(f.id, f);
@@ -379,6 +382,15 @@ export class MemoryView extends BaseView {
           }
         }
 
+        const coro = flowOfVal(val);
+        if (coro !== null && this.#coros.has(coro)) {
+          // yield で止まっているジェネレーター（Python）：止まっている流れの箱へ矢印（台帳 XR-031）
+          html += `<div class="mv-var-row${changedCls}" data-ref-heap="g${coro}">
+            <span class="mv-var-name">${varTypeHtml(name, frame, cs, 'mv-var-type')}${esc(name)}</span>
+            <span class="mv-ref-indicator">${fmtPrim(val)}</span>
+          </div>`;
+          continue;
+        }
         if (isHeapVal(val)) {
           const heapId = refMap.get(val) ?? '?';
           html += `<div class="mv-var-row${changedCls}" data-ref-heap="${heapId}">
@@ -515,6 +527,7 @@ export class MemoryView extends BaseView {
         ? `<span class="mv-heap-overflow">+${seqLen - 24}…</span>` : '';
       html += `${overflow}</div></div>`;
     }
+    html += this.#corosHtml();
 
     this.#heapEl.innerHTML = html;
   }
@@ -535,7 +548,7 @@ export class MemoryView extends BaseView {
         ? f.vars.map((vars, i) => `<span class="mv-field-group"><span class="mv-field-group-label">${esc(frames[i]?.name ?? '')}</span>${cellsOf(vars)}</span>`).join('')
         : cellsOf(f.vars[0]);
       html += `<div class="mv-heap-obj mv-heap-obj--coro" data-heap-id="g${id}" data-flow="${id}">
-        <div class="mv-heap-title">${esc(t('memoryview-coro'))} ${esc(top)}（${esc(paused)}）</div>
+        <div class="mv-heap-title">${esc(coroWord())} ${esc(top)}（${esc(paused)}）</div>
         <div class="mv-heap-cells">${cells || '<span class="mv-heap-overflow">—</span>'}</div></div>`;
     }
     return html;

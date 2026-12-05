@@ -38,6 +38,10 @@
  *   見出しと、空のときに隠すか（省略できる。Java：static フィールドを置くので { label: 'static', hideEmpty: true }）
  * @property {(flow: object) => string} [flowLabel]  実行の流れ（TraceEvent の flows の 1 つ）の見出し（省略できる。既定は `${kind} ${id}`。
  *   Go：goroutine 2。GoVisualizer の ADR-008）。流れが 2 つ以上あるとき、コールスタックのビューがほかの流れを畳んで並べる
+ * @property {{word?: {ja: string, en: string}, leak?: boolean}} [generatorFlows]  種類が generator の実行の流れ（yield で止まる流れ）の
+ *   見せ方（省略できる。台帳 XR-031）。word：メモリのビューの止まっている流れの箱の見出しの言葉（既定は i18n の memoryview-coro。
+ *   Go の iter.Pull の「コルーチン」）。leak：終わったときに止まったままの流れを「リーク」と書くか（既定 true。Go の iter.Pull は
+ *   stop を呼ばなければリーク）。Python：{ word: ジェネレーター, leak: false }（途中まで使って捨てるジェネレーターはふつう）
  * @property {ValueModel} valueModel  値の見せ方（ビューは utils/value-model.js の vm() 経由で使う）
  * @property {{cls: string, re: RegExp}[]} syntaxTokens コード表示の色分けの規則。先頭 2 つ（コメント・文字列）は HTML エスケープ前に、残りはエスケープ後に適用する
  *

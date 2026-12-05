@@ -167,8 +167,10 @@ export class CallStackView extends BaseView {
       // 動いている流れと、それが next() でつながっている呼んだ側の流れ（フレームはつなげて上に描いた）
       if (f.id === flow || f.id === running.joinedTo) continue;
       const st = f.state === 'waiting' && f.wait ? `waiting: ${f.wait}` : f.state;
-      // 終わった時点で止まったままの流れ（リーク）
-      const leaked = state.done && f.state !== 'done';
+      // 終わった時点で止まったままの流れ（リーク）。途中まで使って捨てるのがふつうの言語のジェネレーターは除く
+      // （言語プロファイルの generatorFlows.leak が false。Python。台帳 XR-031）
+      const leaked = state.done && f.state !== 'done'
+        && !(f.kind === 'generator' && getLanguage().generatorFlows?.leak === false);
       const badge = leaked ? `${t('flow-leak')} · ${st}` : st;
       const where = f.loc && f.state !== 'done' ? ` · line ${f.loc.line}` : '';
       const frames = (f.callStack ?? []).slice().reverse().map(fr => `<div class="scv-flow-frame">${esc(formatFrameLabel(fr))}</div>`).join('');
