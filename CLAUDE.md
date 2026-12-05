@@ -87,6 +87,7 @@ JSVisualizer/
 │   ├── functional-spec.en.md     # 機能仕様書（英語版）
 │   ├── design.md                 # 詳細設計書
 │   ├── development-plan.md       # 開発計画書
+│   ├── handoff.md                # 引継ぎ（作業ブランチ feature/multilang の今の状態。セッションの初めに読む）
 │   └── adr/                      # Architecture Decision Records（ADR-001〜、随時追加）
 ├── CLAUDE.md                     # このファイル
 ├── README.md
