@@ -65,6 +65,11 @@ const STRINGS = {
     'memoryview-coro-awaiting': '{line} 行目の await で待っている',
     'memoryview-coro-running': '実行中',
     'memoryview-coro-on-stack': '変数はスタックの枠にある',
+    'memoryview-flow-running': '実行中',
+    'memoryview-flow-next':    'next() で待っている',
+    'memoryview-flow-waiting': '{line} 行目で待っている（{wait}）',
+    'memoryview-flow-runnable': '{line} 行目で、動く順番を待っている',
+    'memoryview-flow-not-started': '{line} 行目の go 文で作られ、まだ動いていない',
     'memoryview-settled-by': '決める流れ',
     'memoryview-section-static': 'Static',   // C の文字列リテラルの小見出し（Stack・Heap と同じく英語。ADR-056 の追記）
     // ── ScopeView / CallStackView（非アクティブタブ） ───────────
@@ -138,6 +143,11 @@ const STRINGS = {
     'memoryview-coro-awaiting': 'waiting at await, line {line}',
     'memoryview-coro-running': 'running',
     'memoryview-coro-on-stack': 'variables are in the stack frame',
+    'memoryview-flow-running': 'running',
+    'memoryview-flow-next':    'waiting in next()',
+    'memoryview-flow-waiting': 'waiting at line {line} ({wait})',
+    'memoryview-flow-runnable': 'runnable at line {line}',
+    'memoryview-flow-not-started': 'created by the go statement at line {line}, not started yet',
     'memoryview-settled-by': 'settled by',
     'memoryview-section-static': 'Static',
     'view-waiting':          'Waiting to run',

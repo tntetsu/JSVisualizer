@@ -3252,6 +3252,46 @@ body {
   margin-left: 6px;
   font-weight: normal;
 }
+/* ゴルーチンごとのスタックの段（言語プロファイルの flowStacks。Go。GoVisualizer の台帳 XR-039）：動いている流れの段を目立たせる */
+.mv-flow {
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 0 6px 0;
+  margin-bottom: 8px;
+}
+.mv-flow--running {
+  border: 2px solid var(--accent);
+  background: rgba(76, 155, 232, 0.04);
+}
+.mv-flow--leak {
+  border-color: #b45309;
+}
+.mv-flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  font-family: 'Cascadia Code', 'Fira Code', 'SF Mono', Consolas, monospace;
+  font-size: 10px;
+  padding: 4px 2px;
+  color: var(--text-muted);
+}
+.mv-flow-name {
+  font-weight: 600;
+}
+.mv-flow--running .mv-flow-name {
+  color: var(--accent);
+}
+.mv-flow-state {
+  font-style: italic;
+}
+.mv-flow--leak .mv-flow-state {
+  color: #b45309;
+}
+.mv-flow .mv-frame:last-child {
+  margin-bottom: 6px;
+}
+
 /* 鍵だけのマス（valueModel.boxCells の NO_VALUE。JS の Promise の <pending>） */
 .mv-heap-cell--key-only .mv-cell-key {
   font-style: italic;

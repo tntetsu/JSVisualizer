@@ -9,7 +9,7 @@
  */
 
 import { BaseView }                      from '../base-view.js';
-import { formatValue, BUILTIN_NAMES, esc, mergeScopesForDisplay } from '../../utils/format.js';
+import { formatValue, BUILTIN_NAMES, esc, mergeScopesForDisplay, formatFrameLabel } from '../../utils/format.js';
 import { vm, textOf, isContainer, truncLiteral, varTypeHtml, globalScopeOptions } from '../../utils/value-model.js';
 import { NO_VALUE, isFlowRef } from '../../utils/box-cells.js';
 import { t, getLang }                    from '../../i18n.js';
@@ -244,6 +244,7 @@ export class MemoryView extends BaseView {
   #coros      = new Map();   // yield で止まっているコルーチン：流れの番号 → 流れ（TraceEvent の flows の 1 つ。vars を持つ）（Go。XR-027）
   #running    = new Map();   // 動いている流れ（generatorFlows を持つ言語だけ）：流れの番号 → スタックの枠の見出し（その流れの一番下の枠の名前）
   #frameFlow  = new Map();   // スタックの枠（callStack の 1 つ）→ その枠から始まる、動いている流れの番号
+  #sections   = new Map();   // 流れの段（flowStacks。Go。XR-039）：流れの番号 → 流れ（終わっていないもの）
   #bands      = [];          // 変数のスライスの範囲の帯：{ id（元の配列の箱）, name, offset, len, cap }（Go。ADR-006）
 
   // ── BaseView ──────────────────────────────────────────────────────────────
@@ -296,7 +297,10 @@ export class MemoryView extends BaseView {
 
     // 呼び出し元のフレームだけが持つ配列・オブジェクトもヒープに載せる（ADR-049）。
     // JSInterpreter が同じ値を同じクローンで記録するので、共有している値は 1 つのヒープ要素になる
-    const { heap, refMap } = buildHeap([...(scopes ?? []), ...(frameEnvs ?? []), globalBlockVars ?? {}], extra);
+    // ゴルーチンごとのスタック（言語プロファイルの flowStacks。Go。台帳 XR-039）：止まっている流れのフレームの変数も箱の元にする
+    const flowStacks = !!getLanguage().flowStacks && (state.flows?.length ?? 0) >= 2;
+    const flowFrames = flowStacks ? (state.snapshotEvent ?? state.event)?.flowFrames ?? {} : {};
+    const { heap, refMap } = buildHeap([...(scopes ?? []), ...(frameEnvs ?? []), globalBlockVars ?? {}, ...Object.values(flowFrames).flat()], extra);
 
     this.#inline = new Set();
     this.#bands = [];
@@ -304,7 +308,9 @@ export class MemoryView extends BaseView {
     this.#coros = new Map();
     this.#running = new Map();
     this.#frameFlow = new Map();
-    if (typeof vm().flowOf === 'function') {
+    // 流れの段（flowStacks）：終わっていない流れ。iter.Pull の next・stop の変数から、そのコルーチンの段の見出しへ矢印
+    this.#sections = flowStacks ? new Map(state.flows.filter(f => f.state !== 'done').map(f => [f.id, f])) : new Map();
+    if (typeof vm().flowOf === 'function' && !flowStacks) {
       // ジェネレーター・async 関数（generatorFlows を持つ言語。JS・Python）は、動いている間も HEAP の箱を置いたままにし、
       // 箱には「実行中」と書いて、スタックのその流れの枠から矢印を引く（変数は、動く間はスタックの枠に、止まる間は箱に移る。2026-12-07、田中さんの決定）。
       // 動いている流れの連なりは、今の流れから joinedTo をたどる（next() でつながった流れ。その流れの枠は callStack の base から）
@@ -318,6 +324,7 @@ export class MemoryView extends BaseView {
     }
     this.#refMap = refMap;
     if (!scopes || scopes.length === 0) this.#stackEl.innerHTML = '<p class="placeholder">—</p>';
+    else if (flowStacks) this.#renderFlowStacks(state, scopes, callStack ?? [], changed, refMap, heap, frameEnvs ?? [], globalBlockVars ?? {}, flowFrames);
     else this.#renderStack(scopes, callStack ?? [], changed, refMap, heap, frameEnvs ?? [], globalBlockVars ?? {});
     this.#renderHeap(heap);
     this.#reserveBandSpace();
@@ -359,14 +366,25 @@ export class MemoryView extends BaseView {
     const displayScopes = mergeScopesForDisplay(scopes, callStack ?? [], frameEnvs, globalBlockVars);
 
     let fi = -1;
-    for (const { label, vars, isInnermost, frame, callStack: cs } of displayScopes) {
-      fi++;
+    for (const scope of displayScopes) html += this.#frameHtml(scope, ++fi, changed, refMap, heap);
+
+    this.#stackEl.innerHTML = html || '<p class="placeholder">—</p>';
+  }
+
+  /**
+   * フレーム 1 つ（mergeScopesForDisplay の 1 つ）の HTML。変数がなくて描かないときは空文字列
+   * @param {{label: string, vars: object, isInnermost: boolean, frame: object|null, callStack: object[]}} scope
+   * @param {number} fi  フレームの番号（スライスの帯をフレームと結ぶ）
+   */
+  #frameHtml({ label, vars, isInnermost, frame, callStack: cs }, fi, changed, refMap, heap) {
+    let html = '';
+    {
       const entries = Object.entries(vars).filter(([k]) => !BUILTIN_NAMES.has(k));
 
       // 変数なし かつ グローバルでもない外側フレームはスキップ。グローバルも、言語プロファイルが
       // 空のときに隠すとしていればスキップ（Java の static フィールド。ADR-055 追記）
       const g = globalScopeOptions();
-      if (entries.length === 0 && (label !== 'global' || g.hideEmpty)) continue;
+      if (entries.length === 0 && (label !== 'global' || g.hideEmpty)) return '';
 
       // フレームの番号は、スライスの帯をフレームと結ぶのに使う（スライスを持つ言語だけ。ほかの言語の HTML は今までどおり）
       const fiAttr = typeof vm().slice === 'function' ? ` data-frame-index="${fi}"` : '';
@@ -397,8 +415,8 @@ export class MemoryView extends BaseView {
             continue;
           }
           const coro = flowOfVal(val);
-          if (coro !== null && this.#coros.has(coro)) {
-            // iter.Pull の next・stop：止まっているコルーチンの箱へ矢印（XR-027）
+          if (coro !== null && (this.#coros.has(coro) || this.#sections.has(coro))) {
+            // iter.Pull の next・stop：止まっているコルーチンの箱へ矢印（XR-027）。流れの段があれば、その段の見出しへ（XR-039）
             html += `<div class="mv-var-row${changedCls}" data-var="${varKey}" data-ref-heap="g${coro}">
             ${nameHtml}
             <span class="mv-ref-indicator">${fmtPrim(val)}</span>
@@ -455,8 +473,74 @@ export class MemoryView extends BaseView {
 
       html += `</div></div>`;
     }
+    return html;
+  }
 
+  /**
+   * ゴルーチンごとのスタック（言語プロファイルの flowStacks。Go。台帳 XR-039）：流れごとに見出しつきの段を、流れの番号の順に上から並べる
+   * （切り替わっても段の位置は動かない）。動いている流れの段を目立たせる。止まっている流れの段には、止まっている所と、
+   * そのフレームの今の変数（TraceEvent の flowFrames。動いている流れと同じ物は同じ写しなので、同じ箱を指す）。
+   * iter.Pull のコルーチンも自分の段（本物の Go でも別のゴルーチンのスタックで動く）。next() でつながって動いている間は、
+   * イベントのコールスタックの base から上がコルーチンの段、下が next() を呼んだ流れの段。終わった流れの段は描かない。グローバルは最後に 1 つ
+   */
+  #renderFlowStacks(state, scopes, callStack, changed, refMap, heap, frameEnvs, globalBlockVars, flowFrames) {
+    const display = mergeScopesForDisplay(scopes, callStack, frameEnvs, globalBlockVars);
+    const global = display.filter(d => d.label === 'global');
+    const own = display.filter(d => d.label !== 'global');
+    const byId = new Map(state.flows.map(f => [f.id, f]));
+    // 動いている流れと、それが next() でつながっている下の流れ：イベントのコールスタックの範囲 [start, end)
+    const ranges = new Map();
+    let end = callStack.length;
+    for (let f = byId.get(state.flow); f && !ranges.has(f.id); f = f.joinedTo ? byId.get(f.joinedTo) : null) {
+      const start = f.joinedTo ? f.base : 0;
+      ranges.set(f.id, [start, end]);
+      end = start;
+    }
+    const label = getLanguage().flowLabel ?? (f => `${f.kind} ${f.id}`);
+    let html = '';
+    let fi = -1;
+    for (const f of state.flows) {
+      if (f.state === 'done') continue;
+      const running = f.id === state.flow;
+      let scopesOf;
+      if (ranges.has(f.id)) {
+        const [a, b] = ranges.get(f.id);
+        scopesOf = own.filter(d => { const i = callStack.indexOf(d.frame); return i >= a && i < b; });
+      } else {
+        const cs = f.callStack ?? [];
+        const vs = flowFrames[f.id] ?? [];
+        scopesOf = cs.map((fr, i) => ({ label: formatFrameLabel(fr), vars: { ...(vs[i] ?? {}) }, isInnermost: false, frame: fr, callStack: cs })).reverse();
+      }
+      let frames = '';
+      for (const sc of scopesOf) frames += this.#frameHtml(sc, ++fi, running ? changed : new Set(), refMap, heap);
+      const title = label(f) === f.name ? f.name : `${label(f)} · ${f.name}`;
+      html += `<div class="mv-flow${running ? ' mv-flow--running' : ''}${this.#leaked(state, f) ? ' mv-flow--leak' : ''}" data-flow="${f.id}">
+        <div class="mv-flow-head" data-heap-id="g${f.id}"><span class="mv-flow-name">${esc(title)}</span><span class="mv-flow-state">${esc(this.#flowStateText(state, f, ranges))}</span></div>
+        ${frames}</div>`;
+    }
+    for (const sc of global) html += this.#frameHtml(sc, ++fi, changed, refMap, heap);
     this.#stackEl.innerHTML = html || '<p class="placeholder">—</p>';
+  }
+
+  /** 終わった時点で止まったままの流れ（リーク）か（コールスタックのビューと同じ決め方） */
+  #leaked(state, f) {
+    if (!state.done || f.state === 'done' || f.id === state.flow) return false;
+    const end = getLanguage().flowEnd ? getLanguage().flowEnd(f)
+      : (f.kind === 'generator' && getLanguage().generatorFlows?.leak === false ? null : 'leak');
+    return end === 'leak';
+  }
+
+  /** 流れの段の見出しの状態（動いている・止まっている所） */
+  #flowStateText(state, f, ranges) {
+    const line = String(f.loc?.line ?? '?');
+    let text;
+    if (f.id === state.flow) text = t('memoryview-flow-running');
+    else if (ranges.has(f.id)) text = t('memoryview-flow-next');
+    else if (f.kind === 'generator' && f.state === 'waiting') text = pausedText(f);
+    else if (!f.callStack?.length) text = t('memoryview-flow-not-started').replace('{line}', line);
+    else if (f.state === 'waiting') text = t('memoryview-flow-waiting').replace('{line}', line).replace('{wait}', f.wait ?? '');
+    else text = t('memoryview-flow-runnable').replace('{line}', line);
+    return this.#leaked(state, f) ? `${t('flow-leak')} · ${text}` : text;
   }
 
   /** 配列の箱のマスを 10 個ずつの行に折り返す印（スライスを持つ言語で、マスが 10 個を超える配列だけ。ADR-006 の追記） */
@@ -791,7 +875,7 @@ export class MemoryView extends BaseView {
         const frac = (i + 1) / (n + 1);
         let d;
 
-        if (heapId.startsWith('var:')) {
+        if (heapId.startsWith('var:') || titleEl.classList.contains('mv-flow-head')) {
           // 変数を指すポインタ（C）：スタックの右の余白を回り、変数の行の右端へ横から入れる。
           // 行の上を縦に横切ると、間の変数の行やフレームの見出しと重なるため（ADR-056）
           const x1 = from.right - containerRect.left;
