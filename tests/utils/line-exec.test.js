@@ -2,7 +2,7 @@
  * line-exec.test.js — humanStep を行の実行単位にまとめる処理（buildLineExecOwners / buildExecRows）のユニットテスト
  */
 
-import { JSDebugger } from '../../../JSInterpreter/src/interpreter/debugger.js';
+import { JSDebugger } from '../../web/interpreter.bundle.js';   // 画面と同じエンジン（npm run build:interp。JSInterpreter の feature/js-lezer）
 import { TraceBuilder } from '../../src/core/trace-builder.js';
 import { buildLineExecOwners, buildExecRows } from '../../src/utils/line-exec.js';
 

@@ -10,7 +10,7 @@
 
 import { BaseView }                      from '../base-view.js';
 import { formatValue, BUILTIN_NAMES, esc, mergeScopesForDisplay } from '../../utils/format.js';
-import { vm, isContainer, truncLiteral, varTypeHtml, globalScopeOptions } from '../../utils/value-model.js';
+import { vm, textOf, isContainer, truncLiteral, varTypeHtml, globalScopeOptions } from '../../utils/value-model.js';
 import { t, getLang }                    from '../../i18n.js';
 import { getLanguage }                   from '../../lang/index.js';
 
@@ -191,7 +191,7 @@ function fmtPrim(v) {
     case 'class':     return `<span class="v-fn">class ${esc(v.name || '(anonymous)')}</span>`;
     case 'native':    return '<span class="v-fn">[native]</span>';
   }
-  return `<span>${esc(String(v))}</span>`;
+  return `<span>${esc(textOf(v))}</span>`;
 }
 
 /** ヒープの箱に置くスカラーの書き方（切り詰めを長めにする） */

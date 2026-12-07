@@ -3,7 +3,7 @@
  *
  * 値の種類と書き方は言語プロファイルの valueModel（utils/value-model.js の vm()）に尋ねる。
  */
-import { vm, truncLiteral, wrapItems, elided } from './value-model.js';
+import { vm, textOf, truncLiteral, wrapItems, elided } from './value-model.js';
 
 export const BUILTIN_NAMES = new Set([
   'undefined', 'NaN', 'Infinity',
@@ -80,7 +80,7 @@ export function formatValue(v, depth = 0) {
       return `<span class="v-obj">${wrapItems(v, items, { more, pad: true })}</span>`;
     }
   }
-  return `<span>${esc(String(v))}</span>`;
+  return `<span>${esc(textOf(v))}</span>`;
 }
 
 /**
@@ -116,7 +116,7 @@ export function formatPlain(v, depth = 0) {
       return wrapItems(v, items, { more: entries.length > 6 ? ', …' : '', pad: true });
     }
   }
-  return String(v);
+  return textOf(v);
 }
 
 /** 深い等価比較（JSON.stringify ベース） */
@@ -216,7 +216,7 @@ function fmtArgPlain(v) {
     case 'class':
       return elided(v);
   }
-  return String(v).slice(0, 12);
+  return textOf(v).slice(0, 12);
 }
 
 /**

@@ -57,6 +57,8 @@
  * @property {(v: any) => string} label  見出し（JS: Array[3]・Object）
  * @property {(v: any) => string} shortLabel  短い見出し（JS: Array・Obj）
  * @property {(v: any) => [string, string]} brackets  かっこ（JS: [ ]・{ }）
+ * @property {(v: any) => string} [otherText]  種類が 'other' の値の書き方（省略できる。省略すると String(v)。utils/value-model.js の textOf が使う。
+ *   JS：ジェネレーターは Object [Generator] {}、Date は ISO の形、ゲッターの印は [Getter]。JSInterpreter の ADR-106）
  * @property {(v: any) => boolean} [onHeap]  スカラーでも、メモリのビューでヒープの箱として置いて矢印で指す値か（省略できる。
  *   Java の String：同じリテラルは同じ箱、new String(…) は別の箱になり、== の違いが見える）。箱の見出しは label(v)
  * @property {(v: any) => Array<[string|number, any]>|null} [heapCells]  onHeap の値の箱の中に並べるマス（省略できる。省略すると値の書き方 1 つ。

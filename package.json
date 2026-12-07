@@ -4,7 +4,7 @@
   "description": "JavaScript program execution visualizer for programming education",
   "type": "module",
   "scripts": {
-    "build:interp": "esbuild ../JSInterpreter/src/interpreter/debugger.js --bundle --format=esm --outfile=web/interpreter.bundle.js",
+    "build:interp": "esbuild ../JSInterpreter-lezer/src/engine/debugger.js --bundle --format=esm --platform=browser --outfile=web/interpreter.bundle.js",
     "build:app": "esbuild src/app.js --bundle --format=esm --outfile=web/app.bundle.js",
     "build": "npm run build:interp && npm run build:app",
     "dev": "npm run build:interp && esbuild src/app.js --bundle --format=esm --outfile=web/app.bundle.js --servedir=web --watch",

@@ -4,9 +4,43 @@
 次のセッションが、これだけを読んで始められるようにする。セッションが変わったら、古い「0. 最新」は消さずに、このファイルの末尾の「履歴」の先頭へ移す。
 main（授業で稼働中の JS 版）には学期後にマージする（台帳 XR-001）。
 
-## 0. 最新（2026-12-05。台帳 XR-031：Python のジェネレーターを画面で見せた。タグ `multilang-2026.12.05.2`）
+## 0. 最新（2026-12-07。JS の画面を新しいエンジン（JSInterpreter の feature/js-lezer）に置き換え中。JSInterpreter の Phase 5 の 5-2。まだコミットしただけで、タグは付けていない）
 
 ### 今の状態
+
+- **JSInterpreter の Phase 5**（段取りは JSInterpreter-lezer の `docs/phase5-plan.md`、決定は同じリポジトリの ADR-106）。田中さんの決定：今の JS 版は**置き換える**、JS の画面の違いはすべて JSInterpreter の違いの一覧（`docs/differences.md`）の D-番号に当てる
+- **5-2（画面をつなぐ）でしたこと**：
+  - `npm run build:interp` は `../JSInterpreter-lezer/src/engine/debugger.js` をまとめる（`--platform=browser`）
+  - `src/lang/javascript.js` を書き直した：値の見分けはエンジンの `describeValue`・`flowOf` だけ。インスタンスは `P { x: 1 }`、Map・Set・Promise・Date・ジェネレーター・ゲッターは本物の console.log に近い書き方。
+    `flowOf`・`generatorFlows: { word: ジェネレーター, leak: false }`・`flowLabel`（エンジンの付けた名前 `gen: count(3)`）。エラーは日本語は `messageJa`、英語は本物の Node の文面（`localizeError`）
+  - 言語プロファイルに省ける項目 `valueModel.otherText`（種類 other の値の書き方）を足し、`String(v)` で書いていた 9 か所を `utils/value-model.js` の `textOf` に通した（持たない言語は従来どおり `String(v)`）
+  - 置換のビューの「利用者の関数の呼び出しか」に、ホストの関数で言語プロファイルが `function` と答えるものを足した（ほかの言語の判定はそのまま）
+  - テストのうち 6 つ（`samples` など）は、今の JS 版のエンジンでなく画面と同じバンドルを読むようにした（それまで組み込みサンプルも今の JS 版で確かめていた）。`error-message.test.js` だけは今の JS 版の文型を確かめるので `../JSInterpreter` のまま
+  - `npm test`：237 件すべて通る（22 秒）
+- **まだしていないこと**：
+  - 画面を目で見ること（ブラウザで開く操作が権限で止まった。田中さんの手元で `npm run dev` などで見てもらう）
+  - ほかの言語の画面との比べ（`check-siblings --all`。5-4）。`check-siblings` は比べる相手にも今のバンドルを使うので、JS の比べは相手を今の JS 版のエンジンで作る手当てが要る
+- **ほかの言語の CI への影響**：Go・Java・Python の CI は、このブランチのタグを取って `npm run build:interp` を動かす。このブランチの新しいタグに上げるときは、CI で JSInterpreter の feature/js-lezer を `../JSInterpreter-lezer` に取ってくる必要がある（5-5 で台帳に載せる）。今のタグのままなら影響はない
+
+### 次のセッションの最初にやること
+
+1. JSInterpreter-lezer の `docs/handoff.md` を読む（Phase 5 の正はそちら）
+2. 5-3（流れと Promise の見せ方）・5-4（比べる）
+
+### 決まっていること
+
+- push・タグの push・使う側の CI のタグを上げること・公開は、その回ごとに利用者の確認を取る
+- 画面を変えたら：
+  1. CppVisualizer の `node scripts/check-siblings.mjs --all` で JS・Python・Java の画面を比べる。Go は GoVisualizer の `test:dom` で比べる
+  2. 意図して変えた画面は、どの言語の何が変わったかを ADR に書く
+  3. 比べる相手をタグを付けるコミットにして流し直し、印を書いてからタグ `multilang-YYYY.MM.DD[.N]` を付ける
+- 台帳（agentic-coding-notes の `cross-repo/`）を変えたら `node cross-repo/index.mjs` で一覧を作り直す。コミットは自分が変えたファイルだけを名指しする
+
+## 履歴
+
+### 2026-12-05（台帳 XR-031：Python のジェネレーターを画面で見せた。タグ `multilang-2026.12.05.2`）
+
+#### 今の状態
 
 - **台帳 XR-031（済み）**：`14106a4`（push 済み）
   - メモリのビューは、参照のモデルの言語（Python）でも、`yield` で止まっている流れの箱を描き、変数から矢印を引く（前は C の形の言語（Go）だけ）
@@ -25,7 +59,7 @@ main（授業で稼働中の JS 版）には学期後にマージする（台帳
   - 今回の変更でその 3 つの画面は変わらないので、上げなくてよい
 - `npm test`：237 件すべて通る
 
-### 次のセッションの最初にやること
+#### 次のセッションの最初にやること
 
 1. 決まった次の作業はない。利用者に聞く
 2. ジェネレーターの画面のテストは足していない（CLAUDE.md の「利用者に見える ADR には例とテストを付ける」）
@@ -33,7 +67,7 @@ main（授業で稼働中の JS 版）には学期後にマージする（台帳
    - テストを足すなら、メモリのビューの箱を作る部分を関数に切り出してテストする
 3. JS のジェネレーター（台帳 XR-029、JSInterpreter の `feature/interp-core`）が流れを記録するようになったら、`src/lang/javascript.js` に `valueModel.flowOf` と `generatorFlows: { word: ジェネレーター, leak: false }` を足す
 
-### 決まっていること
+#### 決まっていること
 
 - push・タグの push・使う側の CI のタグを上げること・公開は、その回ごとに利用者の確認を取る
 - 画面を変えたら：
@@ -42,6 +76,3 @@ main（授業で稼働中の JS 版）には学期後にマージする（台帳
   3. 比べる相手をタグを付けるコミットにして流し直し、印を書いてからタグ `multilang-YYYY.MM.DD[.N]` を付ける
 - 台帳（agentic-coding-notes の `cross-repo/`）を変えたら `node cross-repo/index.mjs` で一覧を作り直す。コミットは自分が変えたファイルだけを名指しする
 
-## 履歴
-
-（まだない）

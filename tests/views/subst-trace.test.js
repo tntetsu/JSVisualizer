@@ -4,7 +4,7 @@
  * 別の関数の引数になった呼び出しは、引数の値が決まるまで展開しない（ADR-051）。
  */
 import { describe, test, expect } from '@jest/globals';
-import { JSDebugger } from '../../../JSInterpreter/src/interpreter/debugger.js';
+import { JSDebugger } from '../../web/interpreter.bundle.js';   // 画面と同じエンジン（npm run build:interp。JSInterpreter の feature/js-lezer）
 import { buildSubstitutionLines } from '../../src/views/subst-trace/index.js';
 
 function texts(source) {

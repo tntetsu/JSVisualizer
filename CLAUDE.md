@@ -131,6 +131,10 @@ node scripts/capture-manual-screenshots.mjs
 
 `../JSInterpreter` を `package.json` の `dependencies` に `file:../JSInterpreter` で参照し、
 esbuild でブラウザ向けにバンドルします。  
+**作業ブランチ feature/multilang では**、JS のエンジンは JSInterpreter の作業ブランチ feature/js-lezer の新しいエンジン（`../JSInterpreter-lezer/src/engine/debugger.js`）を
+`npm run build:interp` で `web/interpreter.bundle.js` にまとめます（JSInterpreter の Phase 5。値はホストの JS の値で、JS の言語プロファイルは
+エンジンの `describeValue`・`flowOf` だけで値を見分ける。JSInterpreter の ADR-106）。画面のテストも同じバンドルを読みます
+（`tests/utils/error-message.test.js` だけは、今の JS 版の日本語の文型の英訳を確かめるので `../JSInterpreter` を読む）。  
 `JSDebugger` のコンストラクタ呼び出し時に全ステップが事前記録され（オムニシェントデバッグ）、
 以降のステップ操作は `trace[]` 配列の `cursor` 移動のみで O(1) です。
 

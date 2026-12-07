@@ -35,6 +35,7 @@
 import { BaseView }         from '../base-view.js';
 import { BUILTIN_NAMES, formatFrameLabel, formatPlain as fmtPlain } from '../../utils/format.js';
 import { t }                from '../../i18n.js';
+import { vm }               from '../../utils/value-model.js';
 
 // ── ヘルパー ──────────────────────────────────────────────────────────────────
 
@@ -59,7 +60,9 @@ function esc(s) {
 function isUserCall(trace, enterIdx) {
   const calleeExit = trace[trace[enterIdx + 1]?.matchIdx];
   const v = calleeExit?.value;
-  return !!v && typeof v === 'object' && isFunctionVal(v);
+  if (!!v && typeof v === 'object' && isFunctionVal(v)) return true;
+  // 値をホストの関数で持つ言語（JS の新しいエンジン。JSInterpreter の ADR-106）は、言語プロファイルが利用者の関数と答えるもの
+  return typeof v === 'function' && vm().kind(v) === 'function';
 }
 
 /**

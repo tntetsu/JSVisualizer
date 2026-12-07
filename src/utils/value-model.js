@@ -9,6 +9,16 @@ import { getLanguage } from '../lang/index.js';
 /** @returns {import('../lang/index.js').ValueModel} */
 export const vm = () => getLanguage().valueModel;
 
+/**
+ * ほかの種類に当たらない値の文字列（各ビューの最後の書き方）。種類が 'other' で、言語プロファイルが省ける otherText を
+ * 持てばそれを使う（JS：ジェネレーター・Date・ゲッターの印など。String(v) では [object Generator] になる）。
+ * ほかは従来どおり String(v)（JSInterpreter の ADR-106）
+ */
+export function textOf(v) {
+  const m = vm();
+  return typeof m.otherText === 'function' && m.kind(v) === 'other' ? m.otherText(v) : String(v);
+}
+
 /** ヒープに乗る値（関数を除くオブジェクト・配列・dict など）か */
 export function isContainer(v) {
   const k = vm().kind(v);

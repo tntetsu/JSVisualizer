@@ -4,7 +4,7 @@
  * 利用者に見える例（ADR に書いたプログラムと、表示される／されない）をそのままテストにする。
  */
 
-import { JSDebugger } from '../../../JSInterpreter/src/interpreter/debugger.js';
+import { JSDebugger } from '../../web/interpreter.bundle.js';   // 画面と同じエンジン（npm run build:interp。JSInterpreter の feature/js-lezer）
 import { TraceBuilder } from '../../src/core/trace-builder.js';
 import { flattenEnv } from '../../src/utils/format.js';
 import { computeSubscriptVars } from '../../src/utils/array-grid.js';

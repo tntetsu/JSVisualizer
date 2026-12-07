@@ -4,7 +4,7 @@
  * 関数の実行中も、呼び出し元のフレームが持つオブジェクト・配列を「変数名 (フレーム名)」で描く（ADR-050）。
  */
 
-import { JSDebugger } from '../../../JSInterpreter/src/interpreter/debugger.js';
+import { JSDebugger } from '../../web/interpreter.bundle.js';   // 画面と同じエンジン（npm run build:interp。JSInterpreter の feature/js-lezer）
 import { flattenEnv } from '../../src/utils/format.js';
 import { buildGraph, fmtVal } from '../../src/views/object-graph/index.js';
 
@@ -81,8 +81,10 @@ describe('fmtVal', () => {
   });
 
   test('関数とクラスは名前で表示する', () => {
-    expect(fmtVal({ __type__: 'JSFunction', name: 'f' })).toBe('ƒ f');
-    expect(fmtVal({ __type__: 'JSClass', name: 'P' })).toBe('class P');
+    // エンジンの値（利用者の関数・クラスはホストの関数。JSInterpreter の ADR-102・106）
+    const vars = new JSDebugger('function f() {}\nclass P {}\n0;').trace.at(-1).env.at(-1);
+    expect(fmtVal(vars.f)).toBe('ƒ f');
+    expect(fmtVal(vars.P)).toBe('class P');
   });
 });
 

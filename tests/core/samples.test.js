@@ -5,7 +5,7 @@
  * および trace が 1 ステップ以上存在することを確認する。
  */
 
-import { JSDebugger } from '../../../JSInterpreter/src/interpreter/debugger.js';
+import { JSDebugger } from '../../web/interpreter.bundle.js';   // 画面と同じエンジン（npm run build:interp。JSInterpreter の feature/js-lezer）
 import { SAMPLES }    from '../../src/components/code-editor.js';
 
 describe('サンプルコードの実行テスト', () => {

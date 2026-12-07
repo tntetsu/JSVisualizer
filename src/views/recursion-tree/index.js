@@ -9,7 +9,7 @@
  *   rt-node--done    … 戻り値が確定済み（緑）
  */
 
-import { vm, truncLiteral, wrapItems } from '../../utils/value-model.js';
+import { vm, textOf, truncLiteral, wrapItems } from '../../utils/value-model.js';
 import { BaseView } from '../base-view.js';
 import { t }        from '../../i18n.js';
 import { walkPre, walkPost } from '../../core/tree-walk.js';
@@ -54,7 +54,7 @@ function fmtArg(v, maxLen = 18) {
       return entries.length === 0 ? wrapItems(v, []) : `${open}${entries[0][0]}:…${close}`;
     }
   }
-  return String(v).slice(0, maxLen);
+  return textOf(v).slice(0, maxLen);
 }
 
 /** 引数リストを NODE_W に収まるよう2行に分割して返す（['行1', '行2'] or ['行1']） */

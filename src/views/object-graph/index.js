@@ -17,7 +17,7 @@
 
 import { BaseView }              from '../base-view.js';
 import { BUILTIN_NAMES, esc } from '../../utils/format.js';
-import { vm, isContainer, truncLiteral } from '../../utils/value-model.js';
+import { vm, textOf, isContainer, truncLiteral } from '../../utils/value-model.js';
 import { t }                     from '../../i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -70,7 +70,7 @@ export function fmtVal(v) {
     case 'bool':
     case 'number':    return m.literal(v);
   }
-  return String(v);
+  return textOf(v);
 }
 
 /**

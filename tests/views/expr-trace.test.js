@@ -4,7 +4,8 @@
 import { describe, test, expect } from '@jest/globals';
 import { extractVarNames } from '../../src/views/expr-trace/index.js';
 
-const trace = [{ env: [{ user: null, x: 1, s: 'a', f: { __type__: 'JSFunction' } }] }];
+// f はエンジンの利用者の関数と同じく、ホストの関数（JSInterpreter の ADR-102・106）
+const trace = [{ env: [{ user: null, x: 1, s: 'a', f: function f() {} }] }];
 const names = (text) => extractVarNames(text, trace, 0, 0);
 
 describe('extractVarNames', () => {

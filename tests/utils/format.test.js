@@ -8,7 +8,7 @@
  * 表示すべき。
  */
 
-import { JSDebugger } from '../../../JSInterpreter/src/interpreter/debugger.js';
+import { JSDebugger } from '../../web/interpreter.bundle.js';   // 画面と同じエンジン（npm run build:interp。JSInterpreter の feature/js-lezer）
 import { formatValue, formatValueDiff, mergeScopesForDisplay } from '../../src/utils/format.js';
 
 const TDZ_LIKE = Symbol('TDZ');

@@ -6,7 +6,7 @@
  * を再利用できるようにする。HTML生成は `.cb-*` CSSクラス（web/style.css）を使う。
  */
 
-import { vm, isObjectLike } from './value-model.js';
+import { vm, textOf, isObjectLike } from './value-model.js';
 import { BUILTIN_NAMES, esc, formatValue } from './format.js';
 
 /** 識別子のうち、変数ではないもの（右辺から拾わない） */
@@ -232,7 +232,7 @@ export function renderArrayGrid({
                   : kind === 'string' ? esc(typeof v === 'string' ? v : vm().literal(v))
                   : kind === 'number' || kind === 'bool' || kind === 'none' ? esc(vm().literal(v))
                   : isObj ? formatValue(v)
-                  : esc(String(v));
+                  : esc(textOf(v));
     const objCls = isObj ? ' cb-cell--obj' : isUndef ? ' cb-cell--undef' : '';
     const tip    = isUndef ? ' title="undefined"' : '';
     html += `<div class="cb-cell${hlCls}${objCls}"${tip} style="${style};height:${VAL_H}px;${bgColor}">${content}</div>`;

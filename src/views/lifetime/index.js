@@ -7,7 +7,7 @@
  * 縦線 = 現在の humanStep カーソル位置
  */
 
-import { vm, wrapItems } from '../../utils/value-model.js';
+import { vm, textOf, wrapItems } from '../../utils/value-model.js';
 import { BaseView } from '../base-view.js';
 import { esc, BUILTIN_NAMES, mergeScopesForDisplay, formatFrameLabel } from '../../utils/format.js';
 import { t } from '../../i18n.js';
@@ -61,7 +61,7 @@ function fmtPlain(v) {
       return wrapItems(v, pairs, { more: entries.length > 2 ? ', …' : '' });
     }
   }
-  const s = k === 'string' || k === 'bool' || k === 'number' ? m.literal(v) : String(v);
+  const s = k === 'string' || k === 'bool' || k === 'number' ? m.literal(v) : textOf(v);
   return s.length > 18 ? s.slice(0, 17) + '…' : s;
 }
 
