@@ -1404,6 +1404,12 @@ body {
   border-color: currentColor;
 }
 
+/* 待ったまま終わった流れ（JS の await で決まらなかった async 関数。言語プロファイルの flowEnd。リークより目立たない） */
+.scv-flow--ended-waiting {
+  opacity: 1;
+  border-style: dashed;
+}
+
 .scv-follow {
   margin-left: 10px;
   color: var(--text-muted);
@@ -3223,6 +3229,10 @@ body {
 }
 .mv-heap-obj--coro .mv-heap-title {
   color: var(--accent);
+}
+/* 鍵だけのマス（valueModel.boxCells の NO_VALUE。JS の Promise の <pending>） */
+.mv-heap-cell--key-only .mv-cell-key {
+  font-style: italic;
 }
 
 /* Go のスライス：ptr・len・cap の 3 マスと、元の配列の下の範囲の帯（言語プロファイルの slice。GoVisualizer の ADR-006） */

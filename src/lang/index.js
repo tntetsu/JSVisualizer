@@ -38,10 +38,14 @@
  *   見出しと、空のときに隠すか（省略できる。Java：static フィールドを置くので { label: 'static', hideEmpty: true }）
  * @property {(flow: object) => string} [flowLabel]  実行の流れ（TraceEvent の flows の 1 つ）の見出し（省略できる。既定は `${kind} ${id}`。
  *   Go：goroutine 2。GoVisualizer の ADR-008）。流れが 2 つ以上あるとき、コールスタックのビューがほかの流れを畳んで並べる
- * @property {{word?: {ja: string, en: string}, leak?: boolean}} [generatorFlows]  種類が generator の実行の流れ（yield で止まる流れ）の
+ * @property {{word?: {ja: string, en: string}, words?: Object<string, {ja: string, en: string}>, leak?: boolean}} [generatorFlows]  種類が generator の実行の流れ（yield で止まる流れ）の
  *   見せ方（省略できる。台帳 XR-031）。word：メモリのビューの止まっている流れの箱の見出しの言葉（既定は i18n の memoryview-coro。
- *   Go の iter.Pull の「コルーチン」）。leak：終わったときに止まったままの流れを「リーク」と書くか（既定 true。Go の iter.Pull は
+ *   Go の iter.Pull の「コルーチン」）。words：流れの種類（kind）ごとの言葉（省略できる。ないときは word。JS の async 関数・async ジェネレーター）。
+ *   leak：終わったときに止まったままの流れを「リーク」と書くか（既定 true。Go の iter.Pull は
  *   stop を呼ばなければリーク）。Python：{ word: ジェネレーター, leak: false }（途中まで使って捨てるジェネレーターはふつう）
+ * @property {(flow: object) => 'leak'|'waiting'|null} [flowEnd]  プログラムの終わりで終わっていない流れの印（省略できる。省略すると、
+ *   generatorFlows.leak が false の generator は印なし、ほかはリーク）。'waiting'：「待ったまま終わった」（目立たない印。
+ *   JS の await で待ったまま決まらなかった async 関数。本物の Node は何も言わずに終わる。JSInterpreter の ADR-106 の決定 12）
  * @property {ValueModel} valueModel  値の見せ方（ビューは utils/value-model.js の vm() 経由で使う）
  * @property {{cls: string, re: RegExp}[]} syntaxTokens コード表示の色分けの規則。先頭 2 つ（コメント・文字列）は HTML エスケープ前に、残りはエスケープ後に適用する
  *
@@ -63,6 +67,10 @@
  *   Java の String：同じリテラルは同じ箱、new String(…) は別の箱になり、== の違いが見える）。箱の見出しは label(v)
  * @property {(v: any) => Array<[string|number, any]>|null} [heapCells]  onHeap の値の箱の中に並べるマス（省略できる。省略すると値の書き方 1 つ。
  *   Go のチャネル：バッファのマスと、待っている流れ。GoVisualizer の ADR-009 の 4）
+ * @property {(v: any) => Array<[string|number, any]>|null} [boxCells]  sequence・mapping・object の値の、メモリのビューの箱の中のマス
+ *   （省略できる。null なら entries と同じ。ほかのビューの書き方は entries のまま）。値の代わりに utils/box-cells.js の NO_VALUE を置くと
+ *   鍵だけのマス、flowRef(id) を置くとその止まっている流れの箱への矢印のマス（流れが止まっていなければ描かない）。
+ *   JS の Promise：<pending> と、それを決める async 関数の流れ（JSInterpreter の ADR-106 の決定 9）
  * @property {boolean} [padMapping]  mapping・object のかっこの内側に空白を入れる書き方の箇所で、空白を入れるか（既定 true。
  *   JS: { a: 1 }、Python: {'a': 1}）。utils/value-model.js の wrapItems() が使う
  * @property {(event: object) => any[]} [unreachable]  変数から指されていないが、メモリのビューのヒープの側に描く値（省略できる。

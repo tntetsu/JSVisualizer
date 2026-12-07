@@ -9,6 +9,8 @@
 import { javascript } from '@codemirror/lang-javascript';
 import { JSDebugger as EngineDebugger, ExecutionError, describeValue, flowOf } from '../../web/interpreter.bundle.js';
 import { localizeErrorMessage } from '../utils/error-message.js';
+import { NO_VALUE, flowRef } from '../utils/box-cells.js';
+import { t } from '../i18n.js';
 import { SAMPLES, SAMPLE_GROUPS } from './javascript-samples.js';
 
 /** describeValue の type → ビューの種類（ValueModel.kind） */
@@ -123,6 +125,16 @@ const javascriptValueModel = {
       default:          return String(v);
     }
   },
+  /**
+   * メモリのビューの箱のマス：Promise は本物の console.log に合わせて、決まっていなければ鍵だけの <pending>、決まっていれば <fulfilled>・<rejected> と値。
+   * async 関数が返した決まっていない Promise には、それを決める流れ（止まっている async 関数の箱）への矢印のマス（JSInterpreter の ADR-106 の決定 9）
+   */
+  boxCells(v) {
+    const d = describeValue(v);
+    if (d.type !== 'promise') return null;
+    if (d.state !== 'pending') return [[`<${d.state}>`, d.value]];
+    return d.flow === null ? [['<pending>', NO_VALUE]] : [['<pending>', NO_VALUE], [t('memoryview-settled-by'), flowRef(d.flow)]];
+  },
   /** ジェネレーター・async ジェネレーターの実行の流れの番号（メモリのビューの止まっている流れの箱。JSInterpreter の ADR-104・106） */
   flowOf: (v) => flowOf(v),
 };
@@ -189,8 +201,16 @@ export const javascriptProfile = {
   },
   // 実行の流れ（main・ジェネレーター・async 関数）の見出しは、エンジンが付けた名前（gen: count(3)・async: load()）
   flowLabel: (f) => f.name || `${f.kind} ${f.id}`,
-  // ジェネレーターは途中まで使って捨てるのがふつうなので、「リーク」と書かない（Python と同じ。台帳 XR-031）
-  generatorFlows: { word: { ja: 'ジェネレーター', en: 'generator' }, leak: false },
+  // ジェネレーターは途中まで使って捨てるのがふつうなので、「リーク」と書かない（Python と同じ。台帳 XR-031）。
+  // 止まっている流れの箱の言葉は、流れの種類ごと（JSInterpreter の ADR-106）
+  generatorFlows: {
+    word: { ja: 'ジェネレーター', en: 'generator' },
+    words: { async: { ja: 'async 関数', en: 'async function' }, 'async-generator': { ja: 'async ジェネレーター', en: 'async generator' } },
+    leak: false,
+  },
+  // 終わったときに await で待ったままの流れは「待ったまま終わった」（本物の Node は何も言わずに終わる）。yield で止まったままのジェネレーターは印なし
+  // （JSInterpreter の ADR-106 の決定 12。田中さんの決定）
+  flowEnd: (f) => (f.state === 'waiting' ? 'waiting' : null),
   valueModel: javascriptValueModel,
   syntaxTokens: [
     { cls: 'tok-comment', re: /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g },

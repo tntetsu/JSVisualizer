@@ -4,7 +4,7 @@
 次のセッションが、これだけを読んで始められるようにする。セッションが変わったら、古い「0. 最新」は消さずに、このファイルの末尾の「履歴」の先頭へ移す。
 main（授業で稼働中の JS 版）には学期後にマージする（台帳 XR-001）。
 
-## 0. 最新（2026-12-07。JS の画面を新しいエンジン（JSInterpreter の feature/js-lezer）に置き換え中。JSInterpreter の Phase 5 の 5-2。まだコミットしただけで、タグは付けていない）
+## 0. 最新（2026-12-07。JS の画面を新しいエンジン（JSInterpreter の feature/js-lezer）に置き換え中。JSInterpreter の Phase 5 の 5-3 まで。タグは付けていない）
 
 ### 今の状態
 
@@ -22,6 +22,12 @@ main（授業で稼働中の JS 版）には学期後にマージする（台帳
     `utils/value-model.js` の `wrapItems`・`elided` に `html` を足し、`utils/format.js` の HTML に入れる所ではかっこと空の書き方をエスケープする（C++ の `pair<int, int>{…}` も同じだったはず。5-4 で確かめる）。テストは `tests/utils/format.test.js`。239 件すべて通る
   - エンジンの側の 2 つ（まとめたときの `Promise3`、Set の中の同じ物が 2 つの箱）は JSInterpreter-lezer の 3380ea1 で直した（このリポジトリは `npm run build:interp` で取り込む）
   - ほかの言語の画面の手元のビルドが、JS のエンジンの stub に `describeValue`・`flowOf` がなくて落ちる（CppVisualizer の HAR-038。Python・Java・Go は台帳 XR-036）
+- **5-3（流れと Promise の見せ方）でしたこと**（12-07。決定は JSInterpreter-lezer の ADR-106 の決定 9〜12。田中さんが画面の下書きを見て選んだ）：
+  - 言語プロファイルに省ける項目を 3 つ：`valueModel.boxCells`（メモリのビューの箱のマス。JS の Promise は `<pending>` と「決める流れ」の矢印）・
+    `generatorFlows.words`（流れの種類ごとの箱の言葉。async 関数・async ジェネレーター）・`flowEnd`（終わったときの印。JS は await で待ったままなら「待ったまま終わった」）。
+    特別なマスの印（`NO_VALUE`・`flowRef`）は `src/utils/box-cells.js`（何も読み込まない。`value-model.js` に置くと読み込みが輪になる）
+  - メモリのビュー：await で待っている流れは「N 行目の await で待っている」。コールスタックのビュー：見出しと名前が同じなら重ねない
+  - どれも JS のプロファイルだけが使うので、ほかの言語の画面は変わらないはず（5-4 で確かめる）。テストは `tests/utils/js-flows.test.js`。245 件すべて通る
 - **まだしていないこと**：
   - ほかの言語の画面との比べ（`check-siblings --all`。5-4）。`check-siblings` は比べる相手にも今のバンドルを使うので、JS の比べは相手を今の JS 版のエンジンで作る手当てが要る
 - **ほかの言語の CI への影響**：Go・Java・Python の CI は、このブランチのタグを取って `npm run build:interp` を動かす。このブランチの新しいタグに上げるときは、CI で JSInterpreter の feature/js-lezer を `../JSInterpreter-lezer` に取ってくる必要がある（5-5 で台帳に載せる）。今のタグのままなら影響はない
@@ -29,7 +35,7 @@ main（授業で稼働中の JS 版）には学期後にマージする（台帳
 ### 次のセッションの最初にやること
 
 1. JSInterpreter-lezer の `docs/handoff.md` を読む（Phase 5 の正はそちら）
-2. 5-3（流れと Promise の見せ方）・5-4（比べる）
+2. 5-4（比べる）
 
 ### 決まっていること
 

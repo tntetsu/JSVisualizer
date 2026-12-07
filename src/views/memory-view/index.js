@@ -11,6 +11,7 @@
 import { BaseView }                      from '../base-view.js';
 import { formatValue, BUILTIN_NAMES, esc, mergeScopesForDisplay } from '../../utils/format.js';
 import { vm, textOf, isContainer, truncLiteral, varTypeHtml, globalScopeOptions } from '../../utils/value-model.js';
+import { NO_VALUE, isFlowRef } from '../../utils/box-cells.js';
 import { t, getLang }                    from '../../i18n.js';
 import { getLanguage }                   from '../../lang/index.js';
 
@@ -71,8 +72,16 @@ const sliceOf = (v) => vm().slice?.(v) ?? null;
  * yield で止まっているコルーチンは、HEAP に変数つきの箱で描き、next・stop の変数から矢印を引く
  */
 const flowOfVal = (v) => vm().flowOf?.(v) ?? null;
-/** 止まっている流れの箱の見出しの言葉（言語プロファイルの generatorFlows.word。既定は「コルーチン」。台帳 XR-031） */
-const coroWord = () => getLanguage().generatorFlows?.word?.[getLang()] ?? t('memoryview-coro');
+/**
+ * 止まっている流れの箱の見出しの言葉（言語プロファイルの generatorFlows.words の流れの種類のもの、なければ word。既定は「コルーチン」。
+ * 台帳 XR-031。JS の async 関数・async ジェネレーターは JSInterpreter の ADR-106）
+ */
+const coroWord = (f) => {
+  const g = getLanguage().generatorFlows;
+  return g?.words?.[f?.kind]?.[getLang()] ?? g?.word?.[getLang()] ?? t('memoryview-coro');
+};
+/** 止まっている流れの、止まっている所の書き方（await で待っている流れは「await で待っている」。ほかは「yield で止まっている」） */
+const pausedText = (f) => t(f.wait === 'await' ? 'memoryview-coro-awaiting' : 'memoryview-coro-paused').replace('{line}', String(f.loc?.line ?? '?'));
 /** スライスの ptr が指す先（cap が 0 なら指すマスがないので、箱の見出し） */
 const slicePointer = (sl) => ({ target: sl.target, key: sl.cap > 0 ? sl.offset : null });
 /** 範囲の帯 1 本の高さ（px） */
@@ -137,9 +146,11 @@ export function buildHeap(scopes, extra = []) {
     }
 
     const isArr    = vm().kind(v) === 'sequence';
-    const rawEntries = vm().entries(v).slice(0, isArr ? seqLimit() : 12);
+    // 言語プロファイルが箱のマスを決めるなら、それを使う（JS の Promise。鍵だけのマス・流れへの矢印のマス）
+    const rawEntries = vm().boxCells?.(v) ?? vm().entries(v).slice(0, isArr ? seqLimit() : 12);
 
     for (const [k, x] of rawEntries) {
+      if (x === NO_VALUE || isFlowRef(x)) { entry.entries.push({ key: k, val: x, heapId: null }); continue; }
       const childId = depth < 5 ? register(x, depth + 1) : null;
       entry.entries.push({ key: k, val: x, heapId: childId });
       // ポインタが指す箱も、ヒープに載せる（C。矢印の先）
@@ -423,6 +434,20 @@ export class MemoryView extends BaseView {
   }
 
   /**
+   * 言語プロファイルの boxCells が置く特別なマス（NO_VALUE：鍵だけのマス、flowRef：止まっている流れの箱への矢印のマス。JS の Promise）。
+   * 特別なマスでなければ null。流れが止まっていなければ空文字列（描かない）
+   */
+  #specialCell(key, val) {
+    const k = esc(String(key));
+    if (val === NO_VALUE) return `<span class="mv-heap-cell mv-heap-cell--key-only" data-cell-key="${k}"><span class="mv-cell-key">${k}</span></span>`;
+    if (!isFlowRef(val)) return null;
+    const f = this.#coros.get(val.flow);
+    if (!f) return '';
+    const top = f.callStack?.[f.callStack.length - 1]?.name ?? f.name;
+    return `<span class="mv-heap-cell mv-heap-cell--ref" data-cell-key="${k}" data-ref-heap="g${val.flow}"><span class="mv-cell-key">${k}</span><span class="mv-cell-sep">:</span><span class="mv-ref-indicator">→ ${esc(coroWord(f))} ${esc(top)}</span></span>`;
+  }
+
+  /**
    * 箱の中身のマス（C）。中に描く箱（2 次元配列の行・構造体の中の配列）は入れ子にし、ポインタは指す先への印にする。
    * どのマスにも、矢印の先として探せる印（data-cell-key）を付ける
    */
@@ -435,6 +460,12 @@ export class MemoryView extends BaseView {
       if (groups) html = '';
       const k = esc(String(key));
       const keyHtml = `<span class="mv-cell-key">${k}</span><span class="mv-cell-sep">:</span>`;
+      const special = this.#specialCell(key, val);
+      if (special !== null) {
+        html += special;
+        if (groups && special) byKey.set(String(key), html);
+        continue;
+      }
       const ptr = pointerOf(val);
       const sl = sliceOf(val);
       if (sl) {
@@ -507,6 +538,11 @@ export class MemoryView extends BaseView {
 
       if (item.scalar) html += `<span class="mv-heap-cell"><span class="mv-cell-val">${fmtPrimFull(item.ref)}</span></span>`;
       for (const { key, val, heapId } of item.entries) {
+        const special = this.#specialCell(key, val);
+        if (special !== null) {
+          html += special;
+          continue;
+        }
         if (heapId !== null && heapId !== undefined) {
           html += `<span class="mv-heap-cell mv-heap-cell--ref" data-ref-heap="${heapId}">
             <span class="mv-cell-key">${esc(String(key))}</span>
@@ -541,14 +577,14 @@ export class MemoryView extends BaseView {
     for (const [id, f] of this.#coros) {
       const frames = f.callStack ?? [];
       const top = frames[frames.length - 1]?.name ?? f.name;
-      const paused = t('memoryview-coro-paused').replace('{line}', String(f.loc?.line ?? '?'));
+      const paused = pausedText(f);
       const cellsOf = (vars) => Object.entries(vars ?? {}).filter(([k]) => !BUILTIN_NAMES.has(k)).map(([k, v]) =>
         `<span class="mv-heap-cell" data-cell-key="${esc(k)}"><span class="mv-cell-key">${esc(k)}</span><span class="mv-cell-sep">:</span><span class="mv-cell-val">${isHeapVal(v) ? fmtPrimFull(v) : fmtPrim(v)}</span></span>`).join('');
       const cells = f.vars.length > 1
         ? f.vars.map((vars, i) => `<span class="mv-field-group"><span class="mv-field-group-label">${esc(frames[i]?.name ?? '')}</span>${cellsOf(vars)}</span>`).join('')
         : cellsOf(f.vars[0]);
       html += `<div class="mv-heap-obj mv-heap-obj--coro" data-heap-id="g${id}" data-flow="${id}">
-        <div class="mv-heap-title">${esc(coroWord())} ${esc(top)}（${esc(paused)}）</div>
+        <div class="mv-heap-title">${esc(coroWord(f))} ${esc(top)}（${esc(paused)}）</div>
         <div class="mv-heap-cells">${cells || '<span class="mv-heap-overflow">—</span>'}</div></div>`;
     }
     return html;

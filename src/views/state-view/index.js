@@ -133,7 +133,7 @@ export class CallStackView extends BaseView {
   #renderJoin(state, running) {
     const label = getLanguage().flowLabel ?? (f => `${f.kind} ${f.id}`);
     const caller = state.flows.find(f => f.id === running.joinedTo);
-    const who = caller ? `${label(caller)} · ${caller.name}` : '';
+    const who = caller ? (label(caller) === caller.name ? caller.name : `${label(caller)} · ${caller.name}`) : '';
     return `<div class="scv-flow-join" title="${esc(t('flow-join-title'))}">▲ next() — ${esc(t('flow-join'))}${who ? ` · ${esc(who)}` : ''}</div>`;
   }
 
@@ -160,7 +160,9 @@ export class CallStackView extends BaseView {
     const checked = this.#followId === running.id ? ' checked' : '';
     const following = this.#followId !== null && this.#followId !== running.id
       ? ` <span class="scv-frame-badge">${esc(t('flow-follow'))}: ${esc(label(flows.find(f => f.id === this.#followId) ?? { kind: '', id: this.#followId }))}</span>` : '';
-    const runningHtml = `<div class="scv-flow-running">${esc(label(running))} · ${esc(running.name)} · running
+    // 見出しと名前が同じ（JS の流れの見出しは名前そのもの）なら、名前を重ねない
+    const title = (f) => (label(f) === f.name ? esc(f.name) : `${esc(label(f))} · ${esc(f.name)}`);
+    const runningHtml = `<div class="scv-flow-running">${title(running)} · running
       <label class="scv-follow" title="${esc(t('flow-follow-title'))}"><input type="checkbox" class="scv-follow-input" data-flow="${running.id}"${checked}> ${esc(t('flow-follow'))}</label>${following}</div>`;
     let html = '<div class="scv-flows">';
     for (const f of flows) {
@@ -168,15 +170,19 @@ export class CallStackView extends BaseView {
       if (f.id === flow || f.id === running.joinedTo) continue;
       const st = f.state === 'waiting' && f.wait ? `waiting: ${f.wait}` : f.state;
       // 終わった時点で止まったままの流れ（リーク）。途中まで使って捨てるのがふつうの言語のジェネレーターは除く
-      // （言語プロファイルの generatorFlows.leak が false。Python。台帳 XR-031）
-      const leaked = state.done && f.state !== 'done'
-        && !(f.kind === 'generator' && getLanguage().generatorFlows?.leak === false);
-      const badge = leaked ? `${t('flow-leak')} · ${st}` : st;
+      // （言語プロファイルの generatorFlows.leak が false。Python。台帳 XR-031）。言語プロファイルの flowEnd があれば、それが決める
+      // （'waiting' は「待ったまま終わった」。JS の await で決まらなかった async 関数。JSInterpreter の ADR-106 の決定 12）
+      const end = !state.done || f.state === 'done' ? null
+        : getLanguage().flowEnd ? getLanguage().flowEnd(f)
+        : (f.kind === 'generator' && getLanguage().generatorFlows?.leak === false ? null : 'leak');
+      const leaked = end === 'leak';
+      const endedWaiting = end === 'waiting';
+      const badge = leaked ? `${t('flow-leak')} · ${st}` : endedWaiting ? `${t('flow-ended-waiting')} · ${st}` : st;
       const where = f.loc && f.state !== 'done' ? ` · line ${f.loc.line}` : '';
       const frames = (f.callStack ?? []).slice().reverse().map(fr => `<div class="scv-flow-frame">${esc(formatFrameLabel(fr))}</div>`).join('');
-      html += `<div class="scv-frame scv-flow scv-flow--${esc(f.state)}${leaked ? ' scv-flow--leak' : ''}">
+      html += `<div class="scv-frame scv-flow scv-flow--${esc(f.state)}${leaked ? ' scv-flow--leak' : ''}${endedWaiting ? ' scv-flow--ended-waiting' : ''}">
         <div class="scv-frame-header">
-          <span class="scv-frame-name">${esc(label(f))} · ${esc(f.name)}</span>
+          <span class="scv-frame-name">${title(f)}</span>
           <span class="scv-frame-badge">${esc(badge)}${esc(where)}</span>
         </div>
         ${frames ? `<div class="scv-vars">${frames}</div>` : ''}

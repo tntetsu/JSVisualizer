@@ -33,6 +33,7 @@ const STRINGS = {
     'race-read':             '読み込み',
     'race-prev':             '先の',
     'flow-leak':             'リーク（main が終わったときに残っていた）',
+    'flow-ended-waiting':    '待ったまま終わった',
     'flow-join':             '上はジェネレーター、下は next() を呼んだ流れ',
     'flow-join-title':       'ジェネレーター（Go の iter.Pull のコルーチン）は、next() を呼んだ流れのスタックの上につながって動き、yield で止まると切り離される',
     // ── ExprTrace ビュー ──────────────────────────────────────
@@ -61,6 +62,8 @@ const STRINGS = {
     'memoryview-empty':      'オブジェクトなし',
     'memoryview-coro':       'コルーチン',
     'memoryview-coro-paused': '{line} 行目の yield で止まっている',
+    'memoryview-coro-awaiting': '{line} 行目の await で待っている',
+    'memoryview-settled-by': '決める流れ',
     'memoryview-section-static': 'Static',   // C の文字列リテラルの小見出し（Stack・Heap と同じく英語。ADR-056 の追記）
     // ── ScopeView / CallStackView（非アクティブタブ） ───────────
     'view-waiting':          '実行待ち',
@@ -108,6 +111,7 @@ const STRINGS = {
     'race-read':             'read',
     'race-prev':             'previous ',
     'flow-leak':             'leaked (left when main ended)',
+    'flow-ended-waiting':    'ended while waiting',
     'flow-join':             'generator above, the flow that called next() below',
     'flow-join-title':       'A generator (in Go, the coroutine of iter.Pull) runs on top of the stack of the flow that called next(), and is detached when it stops at yield',
     'exprtrace-col-expr':    'Expression',
@@ -129,6 +133,8 @@ const STRINGS = {
     'memoryview-empty':      'No objects',
     'memoryview-coro':       'coroutine',
     'memoryview-coro-paused': 'paused at yield, line {line}',
+    'memoryview-coro-awaiting': 'waiting at await, line {line}',
+    'memoryview-settled-by': 'settled by',
     'memoryview-section-static': 'Static',
     'view-waiting':          'Waiting to run',
     'scopeview-empty':       'No scope',
