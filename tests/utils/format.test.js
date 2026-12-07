@@ -76,3 +76,20 @@ describe('mergeScopesForDisplay: 呼び出し元の変数', () => {
   });
 });
 
+
+describe('かっこと空のときの書き方は、HTML に入れるときにエスケープする', () => {
+  // 決まっていない Promise は本物の console.log と同じ Promise { <pending> }。< がタグとして消えないこと（JSInterpreter の Phase 5 の 5-2 で見つけた）
+  const d = new JSDebugger('const pending = new Promise(() => {});\nconst done = Promise.resolve(1);\nconst o = { p: pending };\n');
+  const g = d.trace.at(-1).env.at(-1);
+
+  test('決まっていない Promise は Promise { <pending> }（HTML では &lt;pending&gt;）', () => {
+    expect(formatValue(g.pending)).toContain('Promise { &lt;pending&gt; }');
+    expect(formatValueDiff(g.pending, undefined)).toContain('Promise { &lt;pending&gt; }');
+  });
+
+  test('決まった Promise・入れ子の Promise の書き方は変わらない', () => {
+    expect(formatValue(g.done)).toContain('Promise {');
+    expect(formatValue(g.done)).toContain('&lt;fulfilled&gt;');
+    expect(formatValue(g.o)).toContain('Promise {…}');
+  });
+});

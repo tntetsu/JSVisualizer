@@ -17,8 +17,12 @@ main（授業で稼働中の JS 版）には学期後にマージする（台帳
   - 置換のビューの「利用者の関数の呼び出しか」に、ホストの関数で言語プロファイルが `function` と答えるものを足した（ほかの言語の判定はそのまま）
   - テストのうち 6 つ（`samples` など）は、今の JS 版のエンジンでなく画面と同じバンドルを読むようにした（それまで組み込みサンプルも今の JS 版で確かめていた）。`error-message.test.js` だけは今の JS 版の文型を確かめるので `../JSInterpreter` のまま
   - `npm test`：237 件すべて通る（22 秒）
+- **画面を目で見た**（12-07、田中さんの許可で Playwright の Chromium。JSInterpreter-lezer の ADR-106 の「結果（画面を目で見た）」）：
+  - 決まっていない Promise が `Promise { }` と出た（言語プロファイルの `Promise { <pending> }` を HTML にそのまま入れ、`<pending>` がタグとして消えた）。
+    `utils/value-model.js` の `wrapItems`・`elided` に `html` を足し、`utils/format.js` の HTML に入れる所ではかっこと空の書き方をエスケープする（C++ の `pair<int, int>{…}` も同じだったはず。5-4 で確かめる）。テストは `tests/utils/format.test.js`。239 件すべて通る
+  - エンジンの側の 2 つ（まとめたときの `Promise3`、Set の中の同じ物が 2 つの箱）は JSInterpreter-lezer の 3380ea1 で直した（このリポジトリは `npm run build:interp` で取り込む）
+  - ほかの言語の画面の手元のビルドが、JS のエンジンの stub に `describeValue`・`flowOf` がなくて落ちる（CppVisualizer の HAR-038。Python・Java・Go は台帳 XR-036）
 - **まだしていないこと**：
-  - 画面を目で見ること（ブラウザで開く操作が権限で止まった。田中さんの手元で `npm run dev` などで見てもらう）
   - ほかの言語の画面との比べ（`check-siblings --all`。5-4）。`check-siblings` は比べる相手にも今のバンドルを使うので、JS の比べは相手を今の JS 版のエンジンで作る手当てが要る
 - **ほかの言語の CI への影響**：Go・Java・Python の CI は、このブランチのタグを取って `npm run build:interp` を動かす。このブランチの新しいタグに上げるときは、CI で JSInterpreter の feature/js-lezer を `../JSInterpreter-lezer` に取ってくる必要がある（5-5 で台帳に載せる）。今のタグのままなら影響はない
 

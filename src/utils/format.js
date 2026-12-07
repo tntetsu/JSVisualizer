@@ -63,21 +63,21 @@ export function formatValue(v, depth = 0) {
     case 'class':     return `<span class="v-fn">class ${esc(v.name || '(anonymous)')}</span>`;
     case 'native':    return '<span class="v-fn">[native]</span>';
     case 'sequence': {
-      if (depth > 0) return `<span class="v-obj">${elided(v)}</span>`;
+      if (depth > 0) return `<span class="v-obj">${elided(v, { html: true })}</span>`;
       const all   = m.entries(v);
       const items = all.slice(0, 8).map(([, x]) => formatValue(x, depth + 1));
       const more  = all.length > 8 ? `, <span class="v-muted">+${all.length - 8}</span>` : '';
-      return `<span class="v-obj">${wrapItems(v, items, { more })}</span>`;
+      return `<span class="v-obj">${wrapItems(v, items, { more, html: true })}</span>`;
     }
     case 'mapping':
     case 'object': {
-      if (depth > 0) return `<span class="v-obj">${elided(v)}</span>`;
+      if (depth > 0) return `<span class="v-obj">${elided(v, { html: true })}</span>`;
       const entries = m.entries(v, { hidden: true }).slice(0, 4);
       const items   = entries.map(([k, val]) =>
         `<span class="v-key">${esc(k)}</span>: ${formatValue(val, depth + 1)}`
       );
       const more = m.length(v, { hidden: true }) > 4 ? ', …' : '';
-      return `<span class="v-obj">${wrapItems(v, items, { more, pad: true })}</span>`;
+      return `<span class="v-obj">${wrapItems(v, items, { more, pad: true, html: true })}</span>`;
     }
   }
   return `<span>${esc(textOf(v))}</span>`;
@@ -156,7 +156,7 @@ export function formatValueDiff(val, prevVal) {
     });
     const more = all.length > 8
       ? `, <span class="v-muted">+${all.length - 8}</span>` : '';
-    return `<span class="v-obj">${wrapItems(val, items, { more })}</span>`;
+    return `<span class="v-obj">${wrapItems(val, items, { more, html: true })}</span>`;
   }
 
   if (kind === 'mapping' || kind === 'object') {
@@ -168,7 +168,7 @@ export function formatValueDiff(val, prevVal) {
       return valEqual(v, prev.get(k)) ? fmt : `<b class="v-diff">${fmt}</b>`;
     });
     const more = m.length(val, { hidden: true }) > 4 ? ', …' : '';
-    return `<span class="v-obj">${wrapItems(val, items, { more, pad: true })}</span>`;
+    return `<span class="v-obj">${wrapItems(val, items, { more, pad: true, html: true })}</span>`;
   }
 
   // スカラー（number, boolean, string）
