@@ -12,6 +12,12 @@
  * dotA の右端 → dotB の左端 を .hm-lines 上の オーバーレイ SVG に描画する。
  * 幅が変わる（ウインドウ・ペインの大きさ・タブの表示）と、ドットの位置が変わるので描き直す（ResizeObserver）。
  *
+ * 回数とドット（2026-12-07、田中さんの決定）：
+ * - 回数は「行の実行」の回数（buildLineExecOwners。同じ文の実行に属する humanStep は 1 回）
+ * - ドットは、文の実行が、ほかの行の実行（呼び出しの中・await で待つ間）で途切れた後に戻ってきたら、その時刻にも置く
+ *   （buildExecRows の行の区切り。実行トレースのビューと同じ）。横軸は時間なので、今の位置のドットはいつも左から右へ進む
+ * - 同じ文の実行のドットどうし（始まりと、戻ってきた所）は点線で結ぶ
+ *
  * 実行の流れ（ジェネレーター・ゴルーチンなど）があるとき：
  * - 線は流れごとの折れ線（同じ流れの中の続く実行どうしをつなぐ）。色は流れの色（JOIN_FLOWS で 1 本の折れ線にもできる）
  * - 線と点は、実行した所を濃く、まだ実行していない所を薄くする（今の位置まで）
@@ -19,7 +25,7 @@
 
 import { BaseView } from '../base-view.js';
 import { esc }      from '../../utils/format.js';
-import { buildLineExecOwners } from '../../utils/line-exec.js';
+import { buildExecRows, buildLineExecOwners } from '../../utils/line-exec.js';
 
 /** ドット最大表示数（表示幅超過時は先頭を切り捨て） */
 const DOT_MAX = 200;
@@ -62,6 +68,45 @@ export function crossLinePairs(timeline, flowOf, joinFlows) {
   return pairs;
 }
 
+/**
+ * ヒートマップの回数とドットの元（DOM に依らない）。
+ * @param {Object[]} trace
+ * @param {number[]} humanSteps  ソート済み humanStep の trace インデックス
+ * @returns {{
+ *   owners: number[],                 hi → 行の実行の代表 hi（buildLineExecOwners）
+ *   countTimeline: Map<number, number[]>,  行 → 行の実行の代表 hi（回数）
+ *   dotTimeline: Map<number, number[]>,    行 → ドットの hi（行の実行の始まりと、途切れた後に戻ってきた所）
+ *   dotLine: number[],                hi → ドットの行（ドットでない hi は 0）
+ *   dotOf: number[],                  hi → その時刻に光るドットの hi（どのドットにも属さない hi は -1）
+ *   resumePairs: [number, number][],  同じ文の実行の、続くドットの組（点線で結ぶ）
+ * }}
+ */
+export function heatmapModel(trace, humanSteps) {
+  const owners = buildLineExecOwners(trace, humanSteps);
+  const { rows, hiToRow } = buildExecRows(trace, humanSteps);
+  const lineOf = (hi) => trace[humanSteps[hi]]?.loc?.line ?? 0;
+  const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+
+  const countTimeline = new Map();
+  for (let t = 0; t < owners.length; t++) if (owners[t] === t && lineOf(t) > 0) push(countTimeline, lineOf(t), t);
+
+  const dotTimeline = new Map();
+  const dotLine = new Array(humanSteps.length).fill(0);
+  const resumePairs = [];
+  const lastDotOf = new Map();   // 行の実行の代表 hi → その実行の最後のドット
+  for (const row of rows) {
+    const d = row[0], line = lineOf(d);
+    if (line <= 0) continue;
+    dotLine[d] = line;
+    push(dotTimeline, line, d);
+    const o = owners[d];
+    if (lastDotOf.has(o)) resumePairs.push([lastDotOf.get(o), d]);
+    lastDotOf.set(o, d);
+  }
+  const dotOf = hiToRow.map(r => (r >= 0 && dotLine[rows[r][0]] > 0 ? rows[r][0] : -1));
+  return { owners, countTimeline, dotTimeline, dotLine, dotOf, resumePairs };
+}
+
 export class Heatmap extends BaseView {
   #container      = null;
   #builder        = null;
@@ -69,10 +114,12 @@ export class Heatmap extends BaseView {
   #dotEls         = null;
   #lineTimeline   = null;  // Map<lineNo, number[]>
   #owners         = null;  // number[] — hi → 行の実行としての代表 hi（buildLineExecOwners）
+  #dotOf          = null;  // number[] — hi → その時刻に光るドットの hi（heatmapModel）
+  #resumePairs    = null;  // [hiA, hiB][] — 同じ文の実行の、続くドットの組（点線）
   #maxTotal       = 1;
   #crossLinePairs = null;  // [hiA, hiB, flow?][] — 異なる行に遷移する連続 humanStep ペア（流れがあれば同じ流れの中だけ）
   #flowOf         = null;  // (number|undefined)[] — hi → 実行の流れ（ゴルーチン。GoVisualizer の ADR-008）。流れがなければ null
-  #currentHi      = -1;    // いまの位置（代表 hi）。線と点の濃さの境目
+  #currentHi      = -1;    // 今の時刻に光るドットの hi。線と点の濃さの境目
   #resizeObs      = null;  // 幅が変わったら線を描き直す
   #dotMap         = null;  // Map<hi, HTMLElement>
   #overlaySvg     = null;
@@ -95,30 +142,21 @@ export class Heatmap extends BaseView {
 
     const lines      = source.split('\n');
     const totalSteps = humanSteps.length;
-    const owners     = buildLineExecOwners(trace, humanSteps);
-    this.#owners     = owners;
+    const model      = heatmapModel(trace, humanSteps);
+    this.#owners      = model.owners;
+    this.#dotOf       = model.dotOf;
+    this.#resumePairs = model.resumePairs;
 
-    // humanStep ごとの行番号列（行の実行として数えない humanStep は 0）
-    const timeline = humanSteps.map((si, t) =>
-      owners[t] === t ? (trace[si]?.loc?.line ?? 0) : 0);
-
-    // lineNo → 実行された humanStep インデックスの配列
-    const lineTimeline = new Map();
-    for (let t = 0; t < timeline.length; t++) {
-      const lineNo = timeline[t];
-      if (lineNo > 0) {
-        if (!lineTimeline.has(lineNo)) lineTimeline.set(lineNo, []);
-        lineTimeline.get(lineNo).push(t);
-      }
-    }
+    // lineNo → 行の実行の代表 hi の配列（回数）
+    const lineTimeline = model.countTimeline;
     this.#lineTimeline = lineTimeline;
     const counts       = [...lineTimeline.values()].map(a => a.length);
     this.#maxTotal     = counts.length > 0 ? Math.max(...counts) : 1;
 
-    // 異なる行に遷移する連続した行の実行ペアを事前計算
+    // 異なる行に遷移する、続くドットの組を事前計算
     const flowOf = humanSteps.map(si => trace[si]?.flow);
     this.#flowOf = flowOf.some(f => f !== undefined) ? flowOf : null;
-    this.#crossLinePairs = crossLinePairs(timeline, this.#flowOf, JOIN_FLOWS);
+    this.#crossLinePairs = crossLinePairs(model.dotLine, this.#flowOf, JOIN_FLOWS);
 
     // ── HTML 構築 ─────────────────────────────────────────────────────────
     let html = '<div class="hm-wrap">';
@@ -126,14 +164,15 @@ export class Heatmap extends BaseView {
 
     for (let i = 0; i < lines.length; i++) {
       const lineNo     = i + 1;
-      const dotIndices = lineTimeline.get(lineNo) ?? [];
+      const dotIndices = model.dotTimeline.get(lineNo) ?? [];
       const dotsHtml   = this.#buildDots(dotIndices, totalSteps);
+      const total      = lineTimeline.get(lineNo)?.length ?? 0;
 
       html += `<div class="hm-line" data-line="${lineNo}" style="">
         <span class="hm-lineno">${lineNo}</span>
         <span class="hm-src">${esc(lines[i] || '')}</span>
         <span class="hm-meta">
-          <span class="hm-count" data-total="${dotIndices.length}"></span>
+          <span class="hm-count" data-total="${total}"></span>
           <span class="hm-dots">${dotsHtml}</span>
         </span>
       </div>`;
@@ -183,20 +222,22 @@ export class Heatmap extends BaseView {
       if (humanSteps[i] <= cursor) hi = i;
       else break;
     }
-    // 文の途中の humanStep は、その文の実行（代表 hi）として扱う
+    // 今の時刻に光るドット（文の実行が途切れて戻ってきた後なら、戻ってきた所のドット）
+    const dot = this.#dotOf?.[hi] ?? -1;
+    // 回数は、文の途中の humanStep をその文の実行（代表 hi）として数える
     const owner = this.#owners?.[hi];
     if (owner != null && owner >= 0) hi = owner;
 
-    // ドットのクラスを更新（past / current / future）。流れがあれば、線も実行した区間（行き先が今の位置まで）を濃くする
-    this.#currentHi = hi;
+    // ドットのクラスを更新（past / current / future）。線も実行した区間（行き先が今の位置まで）を濃くする
+    this.#currentHi = dot;
     for (const el of this.#dotEls) {
       const dotHi = Number(el.dataset.hi);
       el.classList.remove('hm-dot--past', 'hm-dot--current');
-      if (dotHi < hi)        el.classList.add('hm-dot--past');
-      else if (dotHi === hi) el.classList.add('hm-dot--current');
+      if (dotHi < dot)        el.classList.add('hm-dot--past');
+      else if (dotHi === dot) el.classList.add('hm-dot--current');
     }
-    for (const ln of this.#overlaySvg?.querySelectorAll('line[data-flow]') ?? []) {
-      ln.classList.toggle('hm-vline--past', Number(ln.dataset.hi) <= hi);
+    for (const ln of this.#overlaySvg?.querySelectorAll('line[data-hi]') ?? []) {
+      ln.classList.toggle('hm-vline--past', Number(ln.dataset.hi) <= dot);
     }
 
     // 各行の背景色とカウントテキストを更新
@@ -273,6 +314,8 @@ export class Heatmap extends BaseView {
     this.#dotEls         = null;
     this.#lineTimeline   = null;
     this.#owners         = null;
+    this.#dotOf          = null;
+    this.#resumePairs    = null;
     this.#crossLinePairs = null;
     this.#dotMap         = null;
     this.#overlaySvg     = null;
@@ -317,10 +360,10 @@ export class Heatmap extends BaseView {
     svg.setAttribute('viewBox', `0 0 ${totalW.toFixed(0)} ${totalH}`);
     svg.style.display = 'block';
 
-    for (const [hiA, hiB, flow] of this.#crossLinePairs) {
+    const draw = (hiA, hiB, flow, resume) => {
       const dotA = this.#dotMap.get(hiA);
       const dotB = this.#dotMap.get(hiB);
-      if (!dotA || !dotB) continue;
+      if (!dotA || !dotB) return;
 
       const rA = dotA.getBoundingClientRect();
       const rB = dotB.getBoundingClientRect();
@@ -336,16 +379,20 @@ export class Heatmap extends BaseView {
       line.setAttribute('y1', y1.toFixed(1));
       line.setAttribute('x2', x2.toFixed(1));
       line.setAttribute('y2', y2.toFixed(1));
-      line.setAttribute('class', 'hm-vline');
+      line.setAttribute('class', resume ? 'hm-vline hm-vline--resume' : 'hm-vline');
+      // 実行した区間（行き先が今の位置まで）は濃く、まだの区間は薄く（update() も付け直す）
+      line.dataset.hi = String(hiB);
+      if (hiB <= this.#currentHi) line.classList.add('hm-vline--past');
       if (flow !== undefined) {
-        // 流れごとの色（6 色を順に使う）。実行した区間（行き先が今の位置まで）は濃く、まだの区間は薄く（update() も付け直す）
+        // 流れごとの色（6 色を順に使う）
         line.dataset.flow = String(flow);
-        line.dataset.hi   = String(hiB);
         line.classList.add(`hm-vline--flow${flow % 6}`);
-        if (hiB <= this.#currentHi) line.classList.add('hm-vline--past');
       }
       svg.appendChild(line);
-    }
+    };
+    for (const [hiA, hiB, flow] of this.#crossLinePairs) draw(hiA, hiB, flow, false);
+    // 同じ文の実行の、始まりと戻ってきた所のドットを点線で結ぶ
+    for (const [hiA, hiB] of this.#resumePairs ?? []) draw(hiA, hiB, this.#flowOf ? (this.#flowOf[hiB] ?? 0) : undefined, true);
   }
 
   #clearConnectLines() {

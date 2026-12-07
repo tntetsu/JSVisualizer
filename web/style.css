@@ -2348,6 +2348,8 @@ body {
 .hm-dot[data-flow] { background: var(--hm-flow); opacity: 0.2; }
 .hm-dot[data-flow].hm-dot--past { opacity: 0.9; }
 .hm-dot[data-flow].hm-dot--current { background: var(--changed); opacity: 1; }
+/* 同じ文の実行の、始まりと戻ってきた所（呼び出しの後・await の後）のドットを結ぶ点線 */
+.hm-vline--resume { stroke-dasharray: 2 3; }
 
 .hm-lines {
   flex: 1;
