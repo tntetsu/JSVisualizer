@@ -1,8 +1,8 @@
 /**
  * heatmap.test.js — ヒートマップの連結線でつなぐ組（crossLinePairs）
  *
- * 流れ（ジェネレーター・ゴルーチンなど）があるときは 1 本の折れ線にし、区間の色は行き先の実行の流れ（2026-12-07、田中さんの試し）。
- * 流れごとの折れ線（GoVisualizer の ADR-008 の 4 の元の形）も、joinFlows を false にすれば作れる
+ * 流れ（ジェネレーター・ゴルーチンなど）があるときは、流れごとの折れ線（GoVisualizer の ADR-008 の 4。画面の JOIN_FLOWS は false）。
+ * 1 本の折れ線で区間を行き先の流れの色にする形（joinFlows）も試せる（2026-12-07、田中さんが試して、流れごとの線に戻した）
  */
 import { describe, test, expect } from '@jest/globals';
 import { crossLinePairs } from '../../src/views/heatmap/index.js';

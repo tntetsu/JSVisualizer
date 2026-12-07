@@ -2329,7 +2329,7 @@ body {
   fill: none;
 }
 
-/* 実行の流れごとの色（ゴルーチン・ジェネレーターなど。GoVisualizer の ADR-008 の 4）：線は区間の行き先の流れの色、点はその実行の流れの色。
+/* 実行の流れごとの色（ゴルーチン・ジェネレーターなど。GoVisualizer の ADR-008 の 4）：線と点は、その実行の流れの色。
    実行した所（今の位置まで）は濃く、まだの所は薄く */
 .hm-vline--flow0 { stroke: var(--accent); }
 .hm-vline--flow1 { stroke: #2e7d32; }
