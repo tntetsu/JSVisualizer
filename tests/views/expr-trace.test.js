@@ -2,7 +2,7 @@
  * expr-trace.test.js — 式評価ビューの変数列（extractVarNames）のテスト
  */
 import { describe, test, expect } from '@jest/globals';
-import { extractVarNames } from '../../src/views/expr-trace/index.js';
+import { extractVarNames, varCell } from '../../src/views/expr-trace/index.js';
 
 // f はエンジンの利用者の関数と同じく、ホストの関数（JSInterpreter の ADR-102・106）
 const trace = [{ env: [{ user: null, x: 1, s: 'a', f: function f() {} }] }];
@@ -61,5 +61,18 @@ describe('buildExpressionSections：型を書く宣言（ADR-055 追記）', () 
     const js = ['let total = a + b;'];
     const t2 = trace.map(e => ({ ...e, loc: { ...e.loc, column: e.loc.column === 1 ? 1 : e.loc.column } }));
     expect(buildExpressionSections(t2, js)).toHaveLength(1);
+  });
+});
+
+describe('varCell（変数の欄の中身）', () => {
+  // 宣言の前の let・const の印は、エンジンの TDZ（説明が 'TDZ' の Symbol。utils/format.js の isTDZ）
+  const tdz = Symbol('TDZ');
+  test('スコープにない変数と、宣言の前の let・const（TDZ）は「—」（JSInterpreter の ADR-106 の結果（5-4））', () => {
+    expect(varCell(false, undefined)).toEqual({ defined: false, text: '—' });
+    expect(varCell(true, tdz)).toEqual({ defined: false, text: '—' });
+  });
+  test('値のある変数は値を書く（undefined も値）', () => {
+    expect(varCell(true, 3)).toEqual({ defined: true, text: '3' });
+    expect(varCell(true, undefined)).toEqual({ defined: true, text: 'undefined' });
   });
 });

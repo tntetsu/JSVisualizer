@@ -16,7 +16,7 @@
  */
 
 import { BaseView } from '../base-view.js';
-import { esc, formatPlain as fmtPlain } from '../../utils/format.js';
+import { esc, formatPlain as fmtPlain, isTDZ } from '../../utils/format.js';
 import { t }        from '../../i18n.js';
 
 // ── ヘルパー ──────────────────────────────────────────────────────────────────
@@ -582,8 +582,14 @@ function buildExprHtml(text, ranges) {
 }
 
 /** has=false（未スコープ）なら空欄、それ以外は値を整形する（値が undefined でも "undefined" と表示） */
-function fmtEnvVal(v, has) {
-  return has ? fmtPlain(v) : '—';
+/**
+ * 変数の欄の中身。スコープにない変数と、宣言の前の let・const（TDZ）は「—」（JSInterpreter の ADR-106 の結果（5-4））
+ * @param {boolean} has スコープにあるか
+ * @returns {{ defined: boolean, text: string }}
+ */
+export function varCell(has, v) {
+  const defined = has && !isTDZ(v);
+  return { defined, text: defined ? fmtPlain(v) : '—' };
 }
 
 // ── ExprTrace ─────────────────────────────────────────────────────────────────
@@ -638,10 +644,8 @@ export class ExprTrace extends BaseView {
         html += `<tr class="xev-row" data-si="${si}" data-ri="${ri}">`;
         html += `<td class="xev-td xev-col-expr">${exprHtml}</td>`;
         for (const name of varNames) {
-          const has = Object.prototype.hasOwnProperty.call(envMap, name);
-          const v   = envMap[name];
-          const cls = has ? ' xev-val--defined' : '';
-          html += `<td class="xev-td xev-col-var${cls}">${esc(fmtEnvVal(v, has))}</td>`;
+          const { defined, text } = varCell(Object.prototype.hasOwnProperty.call(envMap, name), envMap[name]);
+          html += `<td class="xev-td xev-col-var${defined ? ' xev-val--defined' : ''}">${esc(text)}</td>`;
         }
         html += '</tr>';
       }
@@ -707,14 +711,11 @@ export class ExprTrace extends BaseView {
           for (let vi = 0; vi < varNames.length; vi++) {
             const name = varNames[vi];
             // 「未スコープ」と「値が undefined」を区別する（v !== undefined だけでは判定できない）
-            const has = k === activeRow
-              ? hasVarInEnv(cursorEnv, name)
-              : Object.prototype.hasOwnProperty.call(rows[k].envMap, name);
-            const v = k === activeRow
-              ? getVarFromEnv(cursorEnv, name)
-              : rows[k].envMap[name];
-            tds[vi].textContent = has ? fmtPlain(v) : '—';
-            tds[vi].classList.toggle('xev-val--defined', has);
+            const { defined, text } = k === activeRow
+              ? varCell(hasVarInEnv(cursorEnv, name), getVarFromEnv(cursorEnv, name))
+              : varCell(Object.prototype.hasOwnProperty.call(rows[k].envMap, name), rows[k].envMap[name]);
+            tds[vi].textContent = text;
+            tds[vi].classList.toggle('xev-val--defined', defined);
           }
         }
       }

@@ -46,7 +46,7 @@ function svgEl(tag, attrs = {}) {
 }
 
 /** 引数値を読みやすい文字列にフォーマット（配列要素を展開） */
-function fmtArg(v, maxLen = 18) {
+export function fmtArg(v, maxLen = 18) {
   const m = vm();
   switch (m.kind(v)) {
     case 'undefined':
@@ -65,6 +65,11 @@ function fmtArg(v, maxLen = 18) {
     case 'class': {
       const [open, close] = m.brackets(v);
       const entries = m.entries(v);
+      // 中身の欄を持たない関数・クラス（JS はホストの関数。JSInterpreter の ADR-106 の決定 13）は、ほかのビューと同じく名前で書く（{} と書かない）
+      if (entries.length === 0 && (m.kind(v) === 'function' || m.kind(v) === 'class')) {
+        const s = `${m.kind(v) === 'class' ? 'class' : 'ƒ'} ${v.name || '(anonymous)'}`;
+        return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
+      }
       return entries.length === 0 ? wrapItems(v, []) : `${open}${entries[0][0]}:…${close}`;
     }
   }
