@@ -285,6 +285,146 @@ list = prepend(list, 1);
 toArray(list);`,
   },
 
+  // ── Generators / Async（新しい JS のエンジン。JSInterpreter の feature/js-lezer の Phase 3・4）──
+
+  generator: {
+    label: 'Generator (yield / next)',
+    code: `\
+function* countUp(limit) {
+  let n = 1;
+  while (n <= limit) {
+    const reset = yield n;
+    n = reset ? 1 : n + 1;
+  }
+  return 'done';
+}
+const gen = countUp(3);
+console.log(gen.next());
+console.log(gen.next());
+console.log(gen.next(true));
+for (const v of gen) {
+  console.log('for...of:', v);
+}
+console.log(gen.next());`,
+  },
+
+  generatorDelegate: {
+    label: 'Generator (yield* tree walk)',
+    code: `\
+function* inorder(node) {
+  if (node === null) return;
+  yield* inorder(node.left);
+  yield node.value;
+  yield* inorder(node.right);
+}
+const leaf = (value) => ({ value, left: null, right: null });
+const tree = {
+  value: 5,
+  left: { value: 3, left: leaf(1), right: leaf(4) },
+  right: leaf(8),
+};
+const values = [...inorder(tree)];
+console.log(values);`,
+  },
+
+  asyncAwait: {
+    label: 'async / await',
+    code: `\
+function wait(ms, value) {
+  return new Promise((resolve) => setTimeout(() => resolve(value), ms));
+}
+async function load(name) {
+  console.log('start', name);
+  const data = await wait(100, name.toUpperCase());
+  console.log('loaded', data);
+  return data.length;
+}
+console.log('before');
+const p = load('user');
+console.log('after', p);
+p.then((len) => console.log('length', len));`,
+  },
+
+  eventLoopOrder: {
+    label: 'Event loop order (then / setTimeout)',
+    code: `\
+console.log('1: sync');
+setTimeout(() => console.log('5: timeout'), 0);
+Promise.resolve().then(() => console.log('3: then'));
+queueMicrotask(() => console.log('4: microtask'));
+console.log('2: sync');`,
+  },
+
+  promiseAll: {
+    label: 'Promise.all / Promise.race',
+    code: `\
+function delay(ms, value) {
+  return new Promise((resolve) => setTimeout(() => resolve(value), ms));
+}
+async function main() {
+  const results = await Promise.all([
+    delay(300, 'A'),
+    delay(100, 'B'),
+    delay(200, 'C'),
+  ]);
+  console.log('all:', results);
+  const first = await Promise.race([delay(50, 'fast'), delay(150, 'slow')]);
+  console.log('race:', first);
+}
+main();`,
+  },
+
+  asyncTryCatch: {
+    label: 'async error handling (try / catch)',
+    code: `\
+function fetchScore(id) {
+  return new Promise((resolve, reject) => {
+    setTimeout(() => {
+      if (id < 0) reject(new Error('invalid id: ' + id));
+      else resolve(id * 10);
+    }, 100);
+  });
+}
+async function show(id) {
+  try {
+    const score = await fetchScore(id);
+    console.log('score', score);
+  } catch (e) {
+    console.log('caught', e.message);
+  } finally {
+    console.log('finally', id);
+  }
+}
+async function main() {
+  await show(3);
+  await show(-1);
+}
+main();`,
+  },
+
+  asyncGenerator: {
+    label: 'Async generator (for await)',
+    code: `\
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+async function* ticks(count) {
+  for (let i = 1; i <= count; i++) {
+    await wait(100);
+    yield i;
+  }
+}
+async function main() {
+  let total = 0;
+  for await (const t of ticks(3)) {
+    console.log('tick', t);
+    total += t;
+  }
+  console.log('total', total);
+}
+main();`,
+  },
+
   // ── Study Tasks ────────────────────────────────────────────────────────────
 
   studyWarmup: {
@@ -382,5 +522,6 @@ export const SAMPLE_GROUPS = [
   { label: '─ Math / Algorithms ─',   keys: ['euclidLoop', 'euclidRecursive', 'factorial', 'fibonacci', 'fibonacciDP'] },
   { label: '─ Data Structures ─',     keys: ['binaryTree', 'linkedList'] },
   { label: '─ Scope / Objects ─',     keys: ['closure', 'classExample'] },
+  { label: '─ Generators / Async ─',  keys: ['generator', 'generatorDelegate', 'asyncAwait', 'eventLoopOrder', 'promiseAll', 'asyncTryCatch', 'asyncGenerator'] },
   { label: '─ Study Tasks ─',          keys: ['studyWarmup', 'studyTask1', 'studyTask2', 'studyTask3'] },
 ];
