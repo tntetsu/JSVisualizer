@@ -2329,16 +2329,25 @@ body {
   fill: none;
 }
 
-/* 実行の流れごとの線（ゴルーチンなど。GoVisualizer の ADR-008 の 4）：流れごとの色、動いていない流れは薄く */
+/* 実行の流れごとの色（ゴルーチン・ジェネレーターなど。GoVisualizer の ADR-008 の 4）：線は区間の行き先の流れの色、点はその実行の流れの色。
+   実行した所（今の位置まで）は濃く、まだの所は薄く */
 .hm-vline--flow0 { stroke: var(--accent); }
 .hm-vline--flow1 { stroke: #2e7d32; }
 .hm-vline--flow2 { stroke: #8e24aa; }
 .hm-vline--flow3 { stroke: #c62828; }
 .hm-vline--flow4 { stroke: #00838f; }
 .hm-vline--flow5 { stroke: #6d4c41; }
-.hm-vline[data-flow] { stroke-opacity: 0.75; stroke-width: 1.5; }
-.hm-vline.hm-vline--other { stroke-opacity: 0.12; }
-.hm-dot.hm-dot--other { opacity: 0.3; }
+.hm-vline[data-flow] { stroke-opacity: 0.15; stroke-width: 1.5; }
+.hm-vline[data-flow].hm-vline--past { stroke-opacity: 0.85; }
+.hm-dot--flow0 { --hm-flow: var(--accent); }
+.hm-dot--flow1 { --hm-flow: #2e7d32; }
+.hm-dot--flow2 { --hm-flow: #8e24aa; }
+.hm-dot--flow3 { --hm-flow: #c62828; }
+.hm-dot--flow4 { --hm-flow: #00838f; }
+.hm-dot--flow5 { --hm-flow: #6d4c41; }
+.hm-dot[data-flow] { background: var(--hm-flow); opacity: 0.2; }
+.hm-dot[data-flow].hm-dot--past { opacity: 0.9; }
+.hm-dot[data-flow].hm-dot--current { background: var(--changed); opacity: 1; }
 
 .hm-lines {
   flex: 1;

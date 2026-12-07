@@ -10,6 +10,11 @@
  *
  * 連結線: 異なる行に遷移する連続 humanStep のドット間を縦線で接続する。
  * dotA の右端 → dotB の左端 を .hm-lines 上の オーバーレイ SVG に描画する。
+ * 幅が変わる（ウインドウ・ペインの大きさ・タブの表示）と、ドットの位置が変わるので描き直す（ResizeObserver）。
+ *
+ * 実行の流れ（ジェネレーター・ゴルーチンなど）があるとき：
+ * - 線は 1 本の折れ線（流れをまたいで、続く実行どうしをつなぐ）。区間の色は、行き先の実行の流れの色（JOIN_FLOWS）
+ * - 線と点は、実行した所を濃く、まだ実行していない所を薄くする（今の位置まで）
  */
 
 import { BaseView } from '../base-view.js';
@@ -19,8 +24,43 @@ import { buildLineExecOwners } from '../../utils/line-exec.js';
 /** ドット最大表示数（表示幅超過時は先頭を切り捨て） */
 const DOT_MAX = 200;
 
+/**
+ * 流れがあるとき、線を 1 本の折れ線にするか（true）、流れごとの折れ線にするか（false。GoVisualizer の ADR-008 の 4 の元の形）。
+ * 1 本にして、区間ごとに流れの色を付けると、流れの切り替わりが追いやすい（2026-12-07、田中さんの試し）
+ */
+const JOIN_FLOWS = true;
+
 /** この実行回数以上の行を「異常」として赤表示する */
 const ANOMALY_THRESHOLD = 1_000;
+
+/**
+ * 連結線でつなぐ組 [hiA, hiB, flow?] を作る（行が変わる、続く 2 つの行の実行）。
+ * 流れがなければ（flowOf が null）、すべての実行を 1 本の折れ線にする。流れがあり joinFlows なら、1 本の折れ線で、区間の flow は行き先の流れ。
+ * joinFlows でなければ、同じ流れの中の続く実行どうしだけをつなぐ（流れごとの折れ線。GoVisualizer の ADR-008 の 4）
+ * @param {number[]} timeline  hi → 行番号（行の実行として数えない hi は 0）
+ * @param {(number|null|undefined)[]|null} flowOf  hi → 実行の流れ
+ * @param {boolean} joinFlows
+ */
+export function crossLinePairs(timeline, flowOf, joinFlows) {
+  const execs = [];
+  for (let t = 0; t < timeline.length; t++) if (timeline[t] > 0) execs.push(t);
+  const pairs = [];
+  if (flowOf && !joinFlows) {
+    const last = new Map();
+    for (const b of execs) {
+      const f = flowOf[b] ?? 0;
+      const a = last.get(f);
+      if (a !== undefined && timeline[a] !== timeline[b]) pairs.push([a, b, f]);
+      last.set(f, b);
+    }
+    return pairs;
+  }
+  for (let k = 0; k + 1 < execs.length; k++) {
+    const [a, b] = [execs[k], execs[k + 1]];
+    if (timeline[a] !== timeline[b]) pairs.push(flowOf ? [a, b, flowOf[b] ?? 0] : [a, b]);
+  }
+  return pairs;
+}
 
 export class Heatmap extends BaseView {
   #container      = null;
@@ -32,7 +72,8 @@ export class Heatmap extends BaseView {
   #maxTotal       = 1;
   #crossLinePairs = null;  // [hiA, hiB, flow?][] — 異なる行に遷移する連続 humanStep ペア（流れがあれば同じ流れの中だけ）
   #flowOf         = null;  // (number|undefined)[] — hi → 実行の流れ（ゴルーチン。GoVisualizer の ADR-008）。流れがなければ null
-  #currentFlow    = null;  // いま動いている流れ（流れがなければ null）
+  #currentHi      = -1;    // いまの位置（代表 hi）。線と点の濃さの境目
+  #resizeObs      = null;  // 幅が変わったら線を描き直す
   #dotMap         = null;  // Map<hi, HTMLElement>
   #overlaySvg     = null;
   #linesEl        = null;
@@ -75,26 +116,9 @@ export class Heatmap extends BaseView {
     this.#maxTotal     = counts.length > 0 ? Math.max(...counts) : 1;
 
     // 異なる行に遷移する連続した行の実行ペアを事前計算
-    const execs = [];
-    for (let t = 0; t < timeline.length; t++) if (timeline[t] > 0) execs.push(t);
-    this.#crossLinePairs = [];
-    // 実行の流れ（ゴルーチンなど）があれば、線は同じ流れの中の続く実行どうしだけをつなぐ（流れごとの線。ADR-008 の 4）
     const flowOf = humanSteps.map(si => trace[si]?.flow);
     this.#flowOf = flowOf.some(f => f !== undefined) ? flowOf : null;
-    if (this.#flowOf) {
-      const last = new Map();
-      for (const b of execs) {
-        const f = flowOf[b] ?? 0;
-        const a = last.get(f);
-        if (a !== undefined && timeline[a] !== timeline[b]) this.#crossLinePairs.push([a, b, f]);
-        last.set(f, b);
-      }
-    } else {
-      for (let k = 0; k + 1 < execs.length; k++) {
-        const [a, b] = [execs[k], execs[k + 1]];
-        if (timeline[a] !== timeline[b]) this.#crossLinePairs.push([a, b]);
-      }
-    }
+    this.#crossLinePairs = crossLinePairs(timeline, this.#flowOf, JOIN_FLOWS);
 
     // ── HTML 構築 ─────────────────────────────────────────────────────────
     let html = '<div class="hm-wrap">';
@@ -134,8 +158,17 @@ export class Heatmap extends BaseView {
     linesEl.appendChild(svg);
     this.#overlaySvg = svg;
 
-    // 連結線を常時表示
+    // 連結線を常時表示。幅が変わったら描き直す（ドットの位置は幅の割合なので、幅とともに動く）
     requestAnimationFrame(() => this.#drawConnectLines());
+    if (typeof ResizeObserver !== 'undefined') {
+      let pending = false;
+      this.#resizeObs = new ResizeObserver(() => {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => { pending = false; this.#drawConnectLines(); });
+      });
+      this.#resizeObs.observe(linesEl);
+    }
   }
 
   update(state) {
@@ -154,17 +187,16 @@ export class Heatmap extends BaseView {
     const owner = this.#owners?.[hi];
     if (owner != null && owner >= 0) hi = owner;
 
-    // ドットのクラスを更新（past / current / future）。流れがあれば、動いていない流れのドットと線を薄くする
-    this.#currentFlow = this.#flowOf ? (state.flow ?? null) : null;
+    // ドットのクラスを更新（past / current / future）。流れがあれば、線も実行した区間（行き先が今の位置まで）を濃くする
+    this.#currentHi = hi;
     for (const el of this.#dotEls) {
       const dotHi = Number(el.dataset.hi);
-      el.classList.remove('hm-dot--past', 'hm-dot--current', 'hm-dot--other');
+      el.classList.remove('hm-dot--past', 'hm-dot--current');
       if (dotHi < hi)        el.classList.add('hm-dot--past');
       else if (dotHi === hi) el.classList.add('hm-dot--current');
-      if (this.#currentFlow !== null && el.dataset.flow !== undefined && Number(el.dataset.flow) !== this.#currentFlow) el.classList.add('hm-dot--other');
     }
     for (const ln of this.#overlaySvg?.querySelectorAll('line[data-flow]') ?? []) {
-      ln.classList.toggle('hm-vline--other', this.#currentFlow !== null && Number(ln.dataset.flow) !== this.#currentFlow);
+      ln.classList.toggle('hm-vline--past', Number(ln.dataset.hi) <= hi);
     }
 
     // 各行の背景色とカウントテキストを更新
@@ -231,6 +263,9 @@ export class Heatmap extends BaseView {
   }
 
   destroy() {
+    this.#resizeObs?.disconnect();
+    this.#resizeObs      = null;
+    this.#currentHi      = -1;
     if (this.#container) this.#container.innerHTML = '';
     this.#container      = null;
     this.#builder        = null;
@@ -257,7 +292,7 @@ export class Heatmap extends BaseView {
     const visible = indices.length > DOT_MAX ? indices.slice(-DOT_MAX) : indices;
     const denom   = Math.max(total - 1, 1);
     return visible.map(hi =>
-      `<span class="hm-dot"${this.#flowOf ? ` data-flow="${this.#flowOf[hi] ?? 0}"` : ''} data-hi="${hi}" style="left:${(hi / denom) * 100}%"></span>`
+      `<span class="hm-dot${this.#flowOf ? ` hm-dot--flow${(this.#flowOf[hi] ?? 0) % 6}` : ''}"${this.#flowOf ? ` data-flow="${this.#flowOf[hi] ?? 0}"` : ''} data-hi="${hi}" style="left:${(hi / denom) * 100}%"></span>`
     ).join('');
   }
 
@@ -303,10 +338,11 @@ export class Heatmap extends BaseView {
       line.setAttribute('y2', y2.toFixed(1));
       line.setAttribute('class', 'hm-vline');
       if (flow !== undefined) {
-        // 流れごとの色（6 色を順に使う）。動いていない流れの線は update() が薄くする
+        // 流れごとの色（6 色を順に使う）。実行した区間（行き先が今の位置まで）は濃く、まだの区間は薄く（update() も付け直す）
         line.dataset.flow = String(flow);
+        line.dataset.hi   = String(hiB);
         line.classList.add(`hm-vline--flow${flow % 6}`);
-        if (this.#currentFlow !== null && flow !== this.#currentFlow) line.classList.add('hm-vline--other');
+        if (hiB <= this.#currentHi) line.classList.add('hm-vline--past');
       }
       svg.appendChild(line);
     }
