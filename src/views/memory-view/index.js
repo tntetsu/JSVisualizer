@@ -95,6 +95,26 @@ const seqLimit = () => (typeof vm().slice === 'function' ? 100 : 24);
 /** 折り返す行のマスの数（スライスを持つ言語だけ） */
 const ROW_CELLS = 10;
 
+/**
+ * 動いているジェネレーター・async 関数の流れと、その流れの一番下の枠の番号（callStack の添字）。
+ * 今の流れから joinedTo（next() でつながった流れ）をたどる。流れの枠は callStack の base から（共通コアの FlowRecorder）。main は含めない
+ * @param {object[]|undefined} flows  TraceEvent の flows
+ * @param {number|undefined} current  TraceEvent の flow
+ * @param {object[]} callStack
+ * @returns {Map<number, number>}  流れの番号 → 枠の番号
+ */
+export function runningFlows(flows, current, callStack) {
+  const byId = new Map((flows ?? []).map(f => [f.id, f]));
+  const out = new Map();
+  let f = byId.get(current);
+  while (f && f.kind !== 'main' && !out.has(f.id)) {
+    const start = f.joinedTo ? f.base : 0;
+    if (callStack[start]) out.set(f.id, start);
+    f = f.joinedTo ? byId.get(f.joinedTo) : null;
+  }
+  return out;
+}
+
 /** 矢印の先を示す属性（箱の全体：data-ref-heap、箱の中のマス：data-ref-cell、変数：data-ref-var） */
 function pointerAttrs(p, refMap) {
   if (p.variable !== undefined) return ` data-ref-var="${esc(`${p.frame ?? 'global'}|${p.variable}`)}"`;
@@ -222,6 +242,8 @@ export class MemoryView extends BaseView {
   #inline     = new Set();   // フレームの中・ほかの箱の中に描くヒープ要素の id（C。ADR-056）
   #refMap     = new WeakMap();
   #coros      = new Map();   // yield で止まっているコルーチン：流れの番号 → 流れ（TraceEvent の flows の 1 つ。vars を持つ）（Go。XR-027）
+  #running    = new Map();   // 動いている流れ（generatorFlows を持つ言語だけ）：流れの番号 → スタックの枠の見出し（その流れの一番下の枠の名前）
+  #frameFlow  = new Map();   // スタックの枠（callStack の 1 つ）→ その枠から始まる、動いている流れの番号
   #bands      = [];          // 変数のスライスの範囲の帯：{ id（元の配列の箱）, name, offset, len, cap }（Go。ADR-006）
 
   // ── BaseView ──────────────────────────────────────────────────────────────
@@ -278,10 +300,21 @@ export class MemoryView extends BaseView {
 
     this.#inline = new Set();
     this.#bands = [];
-    // yield で止まっているコルーチン・ジェネレーター（言語プロファイルが flowOf を持つ言語だけ。Go・Python）
+    // yield で止まっているコルーチン・ジェネレーター（言語プロファイルが flowOf を持つ言語だけ。Go・Python・JS）
     this.#coros = new Map();
+    this.#running = new Map();
+    this.#frameFlow = new Map();
     if (typeof vm().flowOf === 'function') {
-      for (const f of state.flows ?? []) if (f.vars && f.id !== state.flow) this.#coros.set(f.id, f);
+      // ジェネレーター・async 関数（generatorFlows を持つ言語。JS・Python）は、動いている間も HEAP の箱を置いたままにし、
+      // 箱には「実行中」と書いて、スタックのその流れの枠から矢印を引く（変数は、動く間はスタックの枠に、止まる間は箱に移る。2026-12-07、田中さんの決定）。
+      // 動いている流れの連なりは、今の流れから joinedTo をたどる（next() でつながった流れ。その流れの枠は callStack の base から）
+      if (getLanguage().generatorFlows) {
+        const cs = callStack ?? [];
+        for (const [id, start] of runningFlows(state.flows, state.flow, cs)) { this.#running.set(id, cs[start].name); this.#frameFlow.set(cs[start], id); }
+      }
+      for (const f of state.flows ?? []) {
+        if (this.#running.has(f.id) || (f.vars && f.id !== state.flow)) this.#coros.set(f.id, f);
+      }
     }
     this.#refMap = refMap;
     if (!scopes || scopes.length === 0) this.#stackEl.innerHTML = '<p class="placeholder">—</p>';
@@ -337,8 +370,12 @@ export class MemoryView extends BaseView {
 
       // フレームの番号は、スライスの帯をフレームと結ぶのに使う（スライスを持つ言語だけ。ほかの言語の HTML は今までどおり）
       const fiAttr = typeof vm().slice === 'function' ? ` data-frame-index="${fi}"` : '';
+      // 動いているジェネレーター・async 関数の一番下の枠：見出しから HEAP の流れの箱へ矢印
+      const flowId = frame ? this.#frameFlow.get(frame) : undefined;
+      const flowAttr = flowId !== undefined ? ` data-ref-heap="g${flowId}"` : '';
+      const flowMark = flowId !== undefined ? ` <span class="mv-ref-indicator mv-frame-flow">→ ${esc(coroWord(this.#coros.get(flowId)))}</span>` : '';
       html += `<div class="mv-frame${isInnermost ? ' mv-frame--top' : ''}"${fiAttr}>
-        <div class="mv-frame-name">${esc(label === 'global' ? (g.label ?? label) : label)}</div>
+        <div class="mv-frame-name"${flowAttr}>${esc(label === 'global' ? (g.label ?? label) : label)}${flowMark}</div>
         <div class="mv-frame-vars">`;
 
       for (const [name, val] of entries) {
@@ -443,7 +480,7 @@ export class MemoryView extends BaseView {
     if (!isFlowRef(val)) return null;
     const f = this.#coros.get(val.flow);
     if (!f) return '';
-    const top = f.callStack?.[f.callStack.length - 1]?.name ?? f.name;
+    const top = this.#running.get(val.flow) ?? f.callStack?.[f.callStack.length - 1]?.name ?? f.name;
     return `<span class="mv-heap-cell mv-heap-cell--ref" data-cell-key="${k}" data-ref-heap="g${val.flow}"><span class="mv-cell-key">${k}</span><span class="mv-cell-sep">:</span><span class="mv-ref-indicator">→ ${esc(coroWord(f))} ${esc(top)}</span></span>`;
   }
 
@@ -575,6 +612,13 @@ export class MemoryView extends BaseView {
   #corosHtml() {
     let html = '';
     for (const [id, f] of this.#coros) {
+      if (this.#running.has(id)) {
+        // 動いている流れ：変数はスタックの枠にあるので、箱には書かない
+        html += `<div class="mv-heap-obj mv-heap-obj--coro mv-heap-obj--coro-running" data-heap-id="g${id}" data-flow="${id}">
+        <div class="mv-heap-title">${esc(coroWord(f))} ${esc(this.#running.get(id))}（${esc(t('memoryview-coro-running'))}）</div>
+        <div class="mv-heap-cells"><span class="mv-heap-overflow">${esc(t('memoryview-coro-on-stack'))}</span></div></div>`;
+        continue;
+      }
       const frames = f.callStack ?? [];
       const top = frames[frames.length - 1]?.name ?? f.name;
       const paused = pausedText(f);

@@ -3241,6 +3241,17 @@ body {
 .mv-heap-obj--coro .mv-heap-title {
   color: var(--accent);
 }
+/* 動いているジェネレーター・async 関数の箱（JS・Python）：変数はスタックの枠にある。枠の見出しから矢印 */
+.mv-heap-obj--coro-running {
+  border-style: dotted;
+}
+.mv-heap-obj--coro-running .mv-heap-overflow {
+  font-style: italic;
+}
+.mv-frame-flow {
+  margin-left: 6px;
+  font-weight: normal;
+}
 /* 鍵だけのマス（valueModel.boxCells の NO_VALUE。JS の Promise の <pending>） */
 .mv-heap-cell--key-only .mv-cell-key {
   font-style: italic;

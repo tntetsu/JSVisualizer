@@ -63,6 +63,8 @@ const STRINGS = {
     'memoryview-coro':       'コルーチン',
     'memoryview-coro-paused': '{line} 行目の yield で止まっている',
     'memoryview-coro-awaiting': '{line} 行目の await で待っている',
+    'memoryview-coro-running': '実行中',
+    'memoryview-coro-on-stack': '変数はスタックの枠にある',
     'memoryview-settled-by': '決める流れ',
     'memoryview-section-static': 'Static',   // C の文字列リテラルの小見出し（Stack・Heap と同じく英語。ADR-056 の追記）
     // ── ScopeView / CallStackView（非アクティブタブ） ───────────
@@ -134,6 +136,8 @@ const STRINGS = {
     'memoryview-coro':       'coroutine',
     'memoryview-coro-paused': 'paused at yield, line {line}',
     'memoryview-coro-awaiting': 'waiting at await, line {line}',
+    'memoryview-coro-running': 'running',
+    'memoryview-coro-on-stack': 'variables are in the stack frame',
     'memoryview-settled-by': 'settled by',
     'memoryview-section-static': 'Static',
     'view-waiting':          'Waiting to run',
