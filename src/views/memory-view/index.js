@@ -68,6 +68,11 @@ const heapOrderOf = (v) => vm().heapOrder?.(v) ?? null;
  */
 const sliceOf = (v) => vm().slice?.(v) ?? null;
 /**
+ * フレームの中に描く、名前のない箱（Go：エスケープしないスライスの元の配列。本物はフレームに置く）。引数はフレームの変数（名前 → 値）。
+ * 持たなければ []（GoVisualizer の ADR-011）
+ */
+const frameBoxesOf = (vars) => vm().frameBoxes?.(vars) ?? [];
+/**
  * 関数の値が、どの実行の流れ（コルーチン）のものか（Go の iter.Pull の next・stop）。持たなければ null（台帳 XR-027）。
  * yield で止まっているコルーチンは、HEAP に変数つきの箱で描き、next・stop の変数から矢印を引く
  */
@@ -469,6 +474,19 @@ export class MemoryView extends BaseView {
             <span class="mv-var-val">${fmtPrim(val)}</span>
           </div>`;
         }
+      }
+
+      // 言語プロファイルが返す、フレームの中の名前のない箱（Go：スタックに置いたスライスの元の配列。GoVisualizer の ADR-011）を、
+      // 変数の行の後ろに描く。見出しは箱の名前（[4]int（元の配列））。持たない言語の HTML は今までどおり
+      for (const box of frameBoxesOf(vars)) {
+        if (!refMap.has(box)) continue;
+        const id = refMap.get(box);
+        if (this.#inline.has(id)) continue;
+        this.#inline.add(id);
+        html += `<div class="mv-var-row mv-var-row--box mv-var-row--anon">
+            <span class="mv-var-name mv-var-name--anon">${esc(heapLabel(box))}</span>
+            <span class="mv-inline-box${this.#rowsCls(heap[id])}" data-heap-id="${id}">${this.#cellsHtml(heap[id], heap, refMap)}</span>
+          </div>`;
       }
 
       html += `</div></div>`;

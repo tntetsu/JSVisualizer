@@ -3188,6 +3188,12 @@ body {
   white-space: nowrap;
 }
 
+/* フレームの中の名前のない箱（Go：スタックに置いたスライスの元の配列。見出しは箱の名前。GoVisualizer の ADR-011） */
+.mv-var-name--anon {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
 /* 派生クラスの箱の、フィールドのまとまり（基底クラスから受け継いだもの・自分のもの。言語プロファイルの fieldGroups。ADR-056 の追記） */
 .mv-field-group {
   display: inline-flex;
