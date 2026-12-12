@@ -202,7 +202,15 @@ let currentLang = (() => {
  * @returns {string}
  */
 export function t(key) {
-  return STRINGS[currentLang]?.[key] ?? STRINGS['en']?.[key] ?? key;
+  return overrides?.[currentLang]?.[key] ?? STRINGS[currentLang]?.[key] ?? STRINGS['en']?.[key] ?? key;
+}
+
+/** 言語プロファイルの messages：言語ごとに差し替える文面（{ ja: { key: 文面 }, en: { … } }）。lang/index.js の setLanguage が渡す */
+let overrides = null;
+
+/** 差し替える文面を決める（null で元に戻す） */
+export function setMessages(messages) {
+  overrides = messages ?? null;
 }
 
 /** @returns {'ja'|'en'} */

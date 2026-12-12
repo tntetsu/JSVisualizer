@@ -46,6 +46,9 @@
  * @property {(flow: object) => 'leak'|'waiting'|null} [flowEnd]  プログラムの終わりで終わっていない流れの印（省略できる。省略すると、
  *   generatorFlows.leak が false の generator は印なし、ほかはリーク）。'waiting'：「待ったまま終わった」（目立たない印。
  *   JS の await で待ったまま決まらなかった async 関数。本物の Node は何も言わずに終わる。JSInterpreter の ADR-106 の決定 12）
+ * @property {Object<'ja'|'en', Object<string, string>>} [messages]  i18n の文面のうち、言語で言葉が変わるものの差し替え（省略できる。
+ *   Java：データ競合の候補・流れの追いかけ・まだ動いていない流れの見出しを、ゴルーチン・go 文でなくスレッド・start() の言葉に。
+ *   RsVisualizer の写しの P9-006 と同じ口。JavaVisualizer の ADR-023 ★6）
  * @property {ValueModel} valueModel  値の見せ方（ビューは utils/value-model.js の vm() 経由で使う）
  * @property {{cls: string, re: RegExp}[]} syntaxTokens コード表示の色分けの規則。先頭 2 つ（コメント・文字列）は HTML エスケープ前に、残りはエスケープ後に適用する
  *
@@ -88,6 +91,7 @@
  *   元の配列のマスへの矢印で描き、変数のスライスは元の配列の下に範囲の帯（len までは実線、cap の終わりまでは点線）を描く
  */
 import { javascriptProfile } from './javascript.js';
+import { setMessages } from '../i18n.js';
 
 /** @type {LanguageProfile} */
 let current = javascriptProfile;
@@ -95,6 +99,7 @@ let current = javascriptProfile;
 /** 言語プロファイルを切り替える（app.js が評価される前に呼ぶ） */
 export function setLanguage(profile) {
   current = profile;
+  setMessages(profile.messages);
 }
 
 /** @returns {LanguageProfile} */
