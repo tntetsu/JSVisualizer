@@ -8,6 +8,9 @@ main（授業で稼働中の JS 版）には学期後にマージする（台帳
 
 ### 今の状態
 
+- **JS の入力欄（2026-12-15。JSInterpreter の ADR-107 の B7・台帳 XR-050・060）**：JS のプロファイルに `supportsInput`・`inputText`、サンプル `readlineInput`、`build:interp` に `--keep-names`、マニュアル（日英）に「入力を読むとき」。決定は ADR-055 の 2026-12-15 の追記。
+  `npm test` 278 件・ブラウザで確かめ、JS の画面は前のタグ `multilang-2026.12.12` と 57 本とも違い 0（JSInterpreter-lezer の `scripts/check-siblings.mjs --only js`）。**残り**：6 つの言語すべての比べ → タグ → 試しの公開（段取りは JSInterpreter-lezer の `docs/handoff.md`）。
+  マニュアル以外の文書の「サンプル 21 種」とスクリーンショットは古いまま（マージのときに直す）
 - **JSInterpreter の Phase 5**（段取りは JSInterpreter-lezer の `docs/phase5-plan.md`、決定は同じリポジトリの ADR-106）。田中さんの決定：今の JS 版は**置き換える**、JS の画面の違いはすべて JSInterpreter の違いの一覧（`docs/differences.md`）の D-番号に当てる
 - **5-2（画面をつなぐ）でしたこと**：
   - `npm run build:interp` は `../JSInterpreter-lezer/src/engine/debugger.js` をまとめる（`--platform=browser`）

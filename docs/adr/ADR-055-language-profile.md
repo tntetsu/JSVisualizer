@@ -81,3 +81,10 @@ Python の値（小数・辞書・タプル・`None`）は、そのままでは 
   - 実行トレースの図は見える範囲に入ってから描く（遅延描画）。タブを切り替えて 60 ms 後の記録では、`bubbleSort` の 1 件で、作業ブランチだけ図がまだ描かれていなかった。待ちを 600 ms にすると一致する。描く内容は同じで、値を表示するたびに言語プロファイルを参照する分だけ描画がわずかに遅い
 - PyVisualizer は、このブランチのフロントエンドに Python のプロファイルを登録して動く。Python 版で見える変化（`79.0`・`None`・`True`・`'abc'`・辞書・タプル・`for` の各回の行・`print(end=" ")` の 1 行へのまとめ）は、PyVisualizer の ADR-004 に例とテストがある
 - 新しいビューを足すときは、値の判定・書き方に `vm()` を使う。`typeof`・`Array.isArray`・`JSON.stringify` を直接使うと、他の言語で JS の書き方が出る
+
+**JS の入力欄（2026-12-15 追記。JSInterpreter の ADR-107 の B7・台帳 XR-050）**：JS のプロファイルにも `supportsInput: true` と `inputText` を足した（上の「JS 版のプロファイルは `supportsInput` を持たない」は、この日まで）。JS のエンジン（feature/js-lezer）が Node と同じ標準入力（`require('readline')`・`require('fs').readFileSync('/dev/stdin', 'utf8')`）を読めるようになったため。
+
+- 欄は、ほかの言語と同じく、いつも出す（入力を読まないプログラムでも。プログラムによって出したり消したりしない）。**学生の画面に見える違い**なので、マージ（XR-001）の前に田中さんが選ぶ（JSInterpreter の違いの一覧の D-024）
+- 組み込みサンプル「Standard input (readline)」（分類 Input）を足した。入力欄が空でも動く
+- `build:interp` に `--keep-names` を足した：まとめたときに変わった関数の名前（`require.name` が `require2`）が、利用者のプログラムから見えていた
+- ほかの言語の画面は変わらない（部品と配線は前からあるもの）

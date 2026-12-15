@@ -189,6 +189,12 @@ export const javascriptProfile = {
   name: 'JavaScript',
   Debugger: JSDebugger,
   ExecutionError,
+  // 入力欄を出し、実行時に { stdin } を渡す（Node の標準入力。JSInterpreter の ADR-107 の B7・台帳 XR-050）
+  supportsInput: true,
+  inputText: {
+    ja: { label: '入力（readline や fs.readFileSync で読みます）', placeholder: '例：\n3\n10 20 30' },
+    en: { label: 'Input (read with readline or fs.readFileSync)', placeholder: 'e.g.\n3\n10 20 30' },
+  },
   localizeError: localizeJsError,
   editorExtension: () => javascript(),
   samples: SAMPLES,

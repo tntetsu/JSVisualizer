@@ -328,7 +328,7 @@ function updateConsolePanel(state) {
 
 // ── 実行・リセット ────────────────────────────────────────────────────────
 
-// 入力欄：言語プロファイルが input() に対応しているときだけ作る（JS 版では作らない。ADR-055）
+// 入力欄：言語プロファイルが supportsInput のときだけ作る（ADR-055）
 const inputPanel = getLanguage().supportsInput ? new InputPanel(errorMsg) : null;
 
 function runCode(source) {

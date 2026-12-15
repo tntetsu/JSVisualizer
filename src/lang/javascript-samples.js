@@ -425,6 +425,28 @@ async function main() {
 main();`,
   },
 
+  // ── Input ───────────────────────────────────────────────────────────────────
+
+  readlineInput: {
+    label: 'Standard input (readline)',
+    code: `\
+// 入力欄に数を 1 行に 1 つずつ書いてから実行してください（例：3、8、5 の 3 行）。
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin });
+
+let count = 0;
+let sum = 0;
+rl.on('line', (line) => {
+  const n = Number(line);
+  count++;
+  sum += n;
+});
+rl.on('close', () => {
+  console.log('count', count);
+  console.log('sum', sum);
+});`,
+  },
+
   // ── Study Tasks ────────────────────────────────────────────────────────────
 
   studyWarmup: {
@@ -523,5 +545,6 @@ export const SAMPLE_GROUPS = [
   { label: '─ Data Structures ─',     keys: ['binaryTree', 'linkedList'] },
   { label: '─ Scope / Objects ─',     keys: ['closure', 'classExample'] },
   { label: '─ Generators / Async ─',  keys: ['generator', 'generatorDelegate', 'asyncAwait', 'eventLoopOrder', 'promiseAll', 'asyncTryCatch', 'asyncGenerator'] },
+  { label: '─ Input ─',               keys: ['readlineInput'] },
   { label: '─ Study Tasks ─',          keys: ['studyWarmup', 'studyTask1', 'studyTask2', 'studyTask3'] },
 ];

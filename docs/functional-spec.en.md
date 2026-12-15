@@ -136,6 +136,7 @@ Provide a web application that visualizes the execution of **any JavaScript code
 | Syntax highlighting | **CodeMirror 6** real-time highlighting (keywords, strings, numbers, comments); auto-switches with light/dark theme via `Compartment` + `MutationObserver` |
 | Samples | Preset selector (21 programs: Bubble Sort, Fibonacci, Binary Tree, etc.); program name displayed in header when selected |
 | Error display | Parse and runtime errors shown as distinct badges below the editor. Cursor moves to the error location with a blink animation when location info is available |
+| Input box | Working branch feature/multilang only. The program reads what is written in the “Input” box below the editor as standard input (`readline`, `fs.readFileSync('/dev/stdin', 'utf8')`) ([ADR-055](adr/ADR-055-language-profile.md)) |
 | Destructuring | Supports ES6 destructuring: `[a, b] = [b, a]`, `({ x, y } = obj)`, etc. |
 
 #### F-02: Step Execution Controls

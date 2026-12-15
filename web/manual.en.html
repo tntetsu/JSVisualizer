@@ -159,6 +159,7 @@
         <tbody>
           <tr><td>Top</td><td>The Edit and Run buttons, the sample selector (in Edit mode), and the stepping buttons and slider (in Run mode). At the right end: user manual (<strong>?</strong>), display language (<strong>EN</strong> / <strong>日</strong>), and settings (<strong>⚙</strong>)</td></tr>
           <tr><td>Left (Source)</td><td>The code. You can edit it in Edit mode; in Run mode it highlights where execution currently is</td></tr>
+          <tr><td>Bottom left (Input)</td><td>Where you write, in advance, what the program reads with <code>readline</code> or <code>fs.readFileSync</code> (<a href="#input">Reading input</a>)</td></tr>
           <tr><td>Right</td><td>The visualization views. Switch between them with the tabs at the top; a one-line description of the current view appears below the tabs</td></tr>
           <tr><td>Bottom right (Console)</td><td>Output from <code>console.log()</code>. It stays visible whichever view is selected</td></tr>
         </tbody>
@@ -172,7 +173,7 @@
       <p>When you first open the app, it contains a sample program (the Fibonacci sequence).</p>
 
       <h3>Choosing a sample</h3>
-      <p>In Edit mode, pick one of 21 sample programs from the <strong>sample selector</strong> (drop-down) at the top of the screen.</p>
+      <p>In Edit mode, pick one of 29 sample programs from the <strong>sample selector</strong> (drop-down) at the top of the screen.</p>
       <figure>
         <img src="manual/en/screen-edit.png" alt="The screen in Edit mode: Edit and Run buttons and the sample selector at the top, bubble sort code on the left" width="1280" height="800" loading="lazy" />
         <figcaption>Edit mode (with the “Bubble Sort” sample selected)</figcaption>
@@ -187,6 +188,8 @@
           <tr><td>Math / Algorithms</td><td>Euclid GCD (loop / recursive), Factorial, Fibonacci (recursive / DP)</td></tr>
           <tr><td>Data Structures</td><td>Binary Tree, Linked List</td></tr>
           <tr><td>Scope / Objects</td><td>Closure, Class &amp; Inheritance</td></tr>
+          <tr><td>Generators / Async</td><td>Generators, <code>yield*</code>, <code>async</code>/<code>await</code>, event loop order, <code>Promise.all</code>, async error handling, async generators</td></tr>
+          <tr><td>Input</td><td>Standard input (<code>readline</code>)</td></tr>
           <tr><td>Study Tasks</td><td>Tasks used in an evaluation study (finding a bug, counting calls, tracing intermediate state, etc.)</td></tr>
         </tbody>
       </table>
@@ -198,6 +201,18 @@
         <li>Use <code>console.log()</code> to check results; output appears in the console. Browser features such as manipulating the page (DOM) or network access are not available.</li>
         <li>Edited code is not saved. Reloading the page resets it, so keep a copy of any code you want to keep.</li>
       </ul>
+
+      <h3 id="input">Reading input</h3>
+      <p>JSVisualizer runs the whole program first and then lets you step through it, so you cannot type input while the program is running. Write what the program reads in the <strong>Input box</strong> below the source, then press “▶ Run”.</p>
+      <p>Input is read the same way as in Node.js (the browser’s <code>prompt()</code> is not available).</p>
+      <table>
+        <thead><tr><th>How to read</th><th>What it reads</th></tr></thead>
+        <tbody>
+          <tr><td><code>const rl = require('readline').createInterface({ input: process.stdin });</code></td><td><code>rl.on('line', (line) =&gt; { … })</code> reads one line at a time. After the last line, <code>rl.on('close', () =&gt; { … })</code> is called (sample “Standard input (readline)”). <code>for await (const line of rl)</code> and <code>rl.question()</code> also work</td></tr>
+          <tr><td><code>require('fs').readFileSync('/dev/stdin', 'utf8')</code></td><td>Reads the whole input as one string. Split it into lines with <code>.split('\n')</code></td></tr>
+        </tbody>
+      </table>
+      <p>What you read is always a string. Use <code>Number(line)</code> to turn it into a number. The function passed to <code>rl.on('line', …)</code> is called after the last line of the program has run (the same as in Node.js).</p>
 
       <h3>Opening a shared link</h3>
       <p>If you open JSVisualizer from a link that points to specific code (for example, one handed out in a class or in course materials), the app starts with that code loaded. The sample selector then lists only the linked code instead of the built-in samples (and cannot be changed when there is only one piece of code).</p>

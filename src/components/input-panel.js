@@ -1,7 +1,7 @@
 /**
  * input-panel.js — 入力欄（input() で読む行をあらかじめ書いておく）
  *
- * 言語プロファイルが supportsInput: true のときだけ app.js が作る（Python の input()。JS 版では作らない）。
+ * 言語プロファイルが supportsInput: true のときだけ app.js が作る（Python の input()・JS の readline など）。
  * ソースペインのエラー表示の上に置き、実行するとその内容を Debugger に stdin として渡す（ADR-055）。
  */
 import { t, getLang } from '../i18n.js';

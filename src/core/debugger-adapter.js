@@ -126,7 +126,7 @@ export class DebuggerAdapter extends EventTarget {
   load(source, options = {}) {
     try {
       const { Debugger } = getLanguage();
-      // options：言語ごとの実行の指定（Python の stdin など。JS 版では渡さない）
+      // options：言語ごとの実行の指定（標準入力の stdin など）
       this.#dbg = new Debugger(source, { maxSteps: 50_000, ...options });
       this.#prevFlat = new Map();
       this.dispatchEvent(new CustomEvent('ready', { detail: this.#buildState([]) }));

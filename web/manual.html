@@ -161,6 +161,7 @@
         <tbody>
           <tr><td>上部</td><td>「編集」「実行」ボタン、サンプル選択（編集モードのとき）、ステップ実行のボタンとスライダー（実行モードのとき）。右端に使い方（<strong>?</strong>）・表示言語（<strong>EN</strong> ／ <strong>日</strong>）・設定（<strong>⚙</strong>）のボタン</td></tr>
           <tr><td>左側（ソース）</td><td>コード。編集モードでは書き換えられ、実行モードでは今どこを実行しているかがハイライトされます</td></tr>
+          <tr><td>左側の下（入力）</td><td><code>readline</code> や <code>fs.readFileSync</code> で読む内容を、あらかじめ書いておく欄です（<a href="#input">入力を読むとき</a>）</td></tr>
           <tr><td>右側</td><td>可視化ビュー。上のタブで表示を切り替えます。タブの下に、そのビューの説明が1行表示されます</td></tr>
           <tr><td>右側の下（コンソール）</td><td><code>console.log()</code> で出力した内容が表示されます。どのビューを見ているときも表示されています</td></tr>
         </tbody>
@@ -174,7 +175,7 @@
       <p>開いた直後は、サンプルのコード（フィボナッチ数列）が入っています。</p>
 
       <h3>サンプルから選ぶ</h3>
-      <p>編集モードのとき、画面上部の<strong>サンプル選択</strong>（プルダウン）から、21種類のサンプルコードを選べます。</p>
+      <p>編集モードのとき、画面上部の<strong>サンプル選択</strong>（プルダウン）から、29種類のサンプルコードを選べます。</p>
       <figure>
         <img src="manual/ja/screen-edit.png" alt="編集モードの画面。上部に編集・実行ボタンとサンプル選択、左にバブルソートのコード" width="1280" height="800" loading="lazy" />
         <figcaption>編集モード（サンプル「Bubble Sort」を選んだところ）</figcaption>
@@ -189,6 +190,8 @@
           <tr><td>数学・アルゴリズム</td><td>ユークリッドの互除法（ループ／再帰）、階乗、フィボナッチ数列（再帰／動的計画法）</td></tr>
           <tr><td>データ構造</td><td>二分木、連結リスト</td></tr>
           <tr><td>スコープ・オブジェクト</td><td>クロージャ、クラスと継承</td></tr>
+          <tr><td>ジェネレーター・非同期</td><td>ジェネレーター、<code>yield*</code>、<code>async</code>／<code>await</code>、イベントループの順、<code>Promise.all</code>、非同期のエラー処理、<code>async</code> ジェネレーター</td></tr>
+          <tr><td>入力</td><td>標準入力（<code>readline</code>）</td></tr>
           <tr><td>Study Tasks</td><td>評価実験用の課題（バグ探し・呼び出し回数・途中状態のトレースなど）</td></tr>
         </tbody>
       </table>
@@ -200,6 +203,18 @@
         <li>結果の確認には <code>console.log()</code> を使ってください。出力はコンソールに表示されます。画面（DOM）の操作やネットワーク通信などのブラウザの機能は使えません。</li>
         <li>書き換えたコードは保存されません。ページを再読み込みすると元に戻るので、残したいコードは別の場所に控えておいてください。</li>
       </ul>
+
+      <h3 id="input">入力を読むとき</h3>
+      <p>JSVisualizer は、プログラムを最後まで一気に実行してから、ステップ実行で様子を見せます。そのため、実行の途中でキーボードから入力することはできません。読む内容は、ソースの下の<strong>「入力」の欄</strong>に書いておいてから「▶ 実行」を押します。</p>
+      <p>読み方は Node.js と同じです（ブラウザの <code>prompt()</code> は使えません）。</p>
+      <table>
+        <thead><tr><th>読み方</th><th>読むもの</th></tr></thead>
+        <tbody>
+          <tr><td><code>const rl = require('readline').createInterface({ input: process.stdin });</code></td><td><code>rl.on('line', (line) =&gt; { … })</code> で 1 行ずつ読みます。全部の行を読み終わると <code>rl.on('close', () =&gt; { … })</code> が呼ばれます（サンプル「Standard input (readline)」）。<code>for await (const line of rl)</code> や <code>rl.question()</code> でも読めます</td></tr>
+          <tr><td><code>require('fs').readFileSync('/dev/stdin', 'utf8')</code></td><td>入力の全部を 1 つの文字列で読みます。<code>.split('\n')</code> で行に分けます</td></tr>
+        </tbody>
+      </table>
+      <p>読んだ内容はいつも文字列です。数として使うときは <code>Number(line)</code> で数に変えてください。<code>rl.on('line', …)</code> に渡した関数は、プログラムの最後の行まで実行した後で呼ばれます（Node.js と同じ）。</p>
 
       <h3>共有されたリンクから開いたとき</h3>
       <p>授業や教材で配られた、特定のコードを開くリンクから JSVisualizer を開くと、そのコードが読み込まれた状態で始まります。このときサンプル選択には、組み込みのサンプルの代わりに、リンク先のコードだけが並びます（コードが1つだけのときは選択できません）。</p>
