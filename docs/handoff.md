@@ -9,7 +9,7 @@ main（授業で稼働中の JS 版）には学期後にマージする（台帳
 ### 今の状態
 
 - **英語の表示に混ざっていた日本語を直した（2026-12-31。台帳 XR-067）**：ヒートマップの回数（英語は `2 / 6`）・変数のビューの列の見出しのツールチップ・評価実験のボタンと入力欄の見本を `i18n.js` に通した。言語を切り替えたら、表示中のビューを作り直す（`view-switcher.js` の `setLang`）。日本語の表示は変わらない。JS の組み込みサンプル 29 本 × 全タブを英語表示で走査し、残りはサンプルのコメントだけ。タグの前の比べは XR-076 と一緒にする
-- **呼び出しツリーの箱を、呼び出しごとに分けた（2026-12-31。台帳 XR-076。ADR-027 の追記）**：`trace-builder.js` の `#syncCalls`・`#returnValue`、`step-controller.js` の `movesToNextCall`、ライフタイムの `buildFlameSegments`。JS のエンジンもフレームに `callId` を付けた（JSInterpreter-lezer）。5 つの言語の題材で新旧の木を比べた。**残り**：push・6 つの言語すべての画面の比べ → タグ（段取りは JSInterpreter-lezer の `docs/handoff.md`）
+- **呼び出しツリーの箱を、呼び出しごとに分けた（2026-12-31。台帳 XR-076。ADR-027 の追記）**：`trace-builder.js` の `#syncCalls`・`#returnValue`、`step-controller.js` の `movesToNextCall`、ライフタイムの `buildFlameSegments`。JS のエンジンもフレームに `callId` を付けた（JSInterpreter-lezer）。5 つの言語の題材で新旧の木を比べた。push 済み（307493e）。**残り**：6 つの言語すべての画面の比べ → タグ（段取りは JSInterpreter-lezer の `docs/handoff.md`）
 - **JS の入力欄（2026-12-15。JSInterpreter の ADR-107 の B7・台帳 XR-050・060）**：JS のプロファイルに `supportsInput`・`inputText`、サンプル `readlineInput`、`build:interp` に `--keep-names`、マニュアル（日英）に「入力を読むとき」。決定は ADR-055 の 2026-12-15 の追記。
   `npm test` 278 件・ブラウザで確かめ、JS の画面は前のタグ `multilang-2026.12.12` と 57 本とも違い 0（JSInterpreter-lezer の `scripts/check-siblings.mjs --only js`）。**残り**：6 つの言語すべての比べ → タグ → 試しの公開（段取りは JSInterpreter-lezer の `docs/handoff.md`）。
   マニュアル以外の文書の「サンプル 21 種」とスクリーンショットは古いまま（マージのときに直す）
