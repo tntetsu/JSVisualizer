@@ -24,6 +24,7 @@
  */
 
 import { BaseView } from '../base-view.js';
+import { t }        from '../../i18n.js';
 import { esc }      from '../../utils/format.js';
 import { buildExecRows, buildLineExecOwners } from '../../utils/line-exec.js';
 
@@ -271,7 +272,7 @@ export class Heatmap extends BaseView {
 
       const countEl = el.querySelector('.hm-count');
       if (countEl) {
-        countEl.textContent = currentCount > 0 ? `${currentCount}回 / ${totalCount}回` : '';
+        countEl.textContent = currentCount > 0 ? t('heatmap-count').replace('{count}', currentCount).replace('{total}', totalCount) : '';
       }
     }
 

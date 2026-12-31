@@ -11,20 +11,13 @@
  */
 
 import { sessionLogger } from '../core/session-logger.js';
+import { t } from '../i18n.js';
 
 // ── ワンクリックマーカー定義 ──────────────────────────────────────────────────
 
-const MARKERS = [
-  { label: 'task1-start', display: 'T1 開始' },
-  { label: 'task1-hint',  display: 'T1 ヒント' },
-  { label: 'task1-done',  display: 'T1 完了' },
-  { label: 'task2-start', display: 'T2 開始' },
-  { label: 'task2-hint',  display: 'T2 ヒント' },
-  { label: 'task2-done',  display: 'T2 完了' },
-  { label: 'task3-start', display: 'T3 開始' },
-  { label: 'task3-hint',  display: 'T3 ヒント' },
-  { label: 'task3-done',  display: 'T3 完了' },
-];
+/** label は記録に残る名前（表示言語で変えない）。text はボタンの文字 */
+const MARKERS = [1, 2, 3].flatMap(n => ['start', 'hint', 'done']
+  .map(step => ({ label: `task${n}-${step}`, text: () => `T${n} ${t(`study-${step}`)}` })));
 
 // ── DOM 参照 ───────────────────────────────────────────────────────────────
 
@@ -78,11 +71,18 @@ btnLogCsv.addEventListener('click',  () => sessionLogger.exportCSV());
 
 // ── ワンクリックマーカーボタン生成 ───────────────────────────────────────────
 
-for (const { label, display } of MARKERS) {
+const markerBtns = MARKERS.map(({ label, text }) => {
   const btn = document.createElement('button');
-  btn.className   = 'log-btn study-marker-btn';
-  btn.textContent = display;
-  btn.disabled    = true;
+  btn.className = 'log-btn study-marker-btn';
+  btn.disabled  = true;
   btn.addEventListener('click', () => sessionLogger.logMarker(label));
   markerGridEl.appendChild(btn);
+  return { btn, text };
+});
+
+function applyLang() {
+  for (const { btn, text } of markerBtns) btn.textContent = text();
+  logMarkerText.placeholder = t('study-marker-ph');
 }
+applyLang();
+document.addEventListener('langchange', applyLang);

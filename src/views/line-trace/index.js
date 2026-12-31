@@ -419,7 +419,7 @@ export class Variable extends BaseView {
       th.textContent  = meta.name;
       th.dataset.var  = meta.name;
       th.draggable    = true;
-      th.title        = `${meta.name}（ドラッグで列移動）`;
+      th.title        = t('linetrace-col-drag').replace('{name}', () => meta.name);
 
       th.addEventListener('dragstart', (e) => {
         e.dataTransfer.setData('text/plain', meta.name);

@@ -79,6 +79,14 @@ const STRINGS = {
     // ── LineTrace ビュー（列表示切替ボタン） ────────────────────
     'action-hide':           '非表示',
     'action-show':           '表示',
+    'linetrace-col-drag':    '{name}（ドラッグで列移動）',
+    // ── Heatmap ビュー ────────────────────────────────────────
+    'heatmap-count':         '{count}回 / {total}回',
+    // ── 評価実験のマーカー（study-panel.js） ───────────────────
+    'study-start':           '開始',
+    'study-hint':            'ヒント',
+    'study-done':            '完了',
+    'study-marker-ph':       '自由マーカー（任意）',
     // ── コンソール ────────────────────────────────────────────
     'console-title':         'コンソール',
     // ── 設定パネル ────────────────────────────────────────────
@@ -155,6 +163,12 @@ const STRINGS = {
     'scopeview-no-vars':     '(no variables)',
     'action-hide':           'Hide',
     'action-show':           'Show',
+    'linetrace-col-drag':    '{name} (drag to move column)',
+    'heatmap-count':         '{count} / {total}',
+    'study-start':           'Start',
+    'study-hint':            'Hint',
+    'study-done':            'Done',
+    'study-marker-ph':       'Free marker (optional)',
     'console-title':         'Console',
     'settings-title':        'Settings',
     'settings-theme-title':  'Theme',

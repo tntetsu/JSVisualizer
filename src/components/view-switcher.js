@@ -152,7 +152,7 @@ export class ViewSwitcher {
   }
 
   /**
-   * 言語切替時に呼ぶ。タブラベルと説明バーを再レンダリングする。
+   * 言語切替時に呼ぶ。タブラベルと説明バーを再レンダリングし、表示中のビューを作り直す（ビューの中の文面も切り替える。台帳 XR-067）。
    * @param {string} lang
    */
   setLang(lang) {
@@ -163,6 +163,12 @@ export class ViewSwitcher {
     if (this.#activeId && this.#descEl) {
       const entry = this.#registry.get(this.#activeId);
       this.#descEl.textContent = resolveStr(entry?.description ?? '', lang);
+    }
+    const active = this.#activeId ? this.#registry.get(this.#activeId) : null;
+    if (active?.instance) {
+      active.instance.destroy();
+      active.instance = null;
+      this.#mountView(this.#activeId);
     }
   }
 
