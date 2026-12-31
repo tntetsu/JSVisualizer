@@ -7,7 +7,7 @@
  *   stmt  … #stmtForwardOnce / #stmtBackwardOnce  文単位（1クリック=1文。
  *           Program/BlockStatementを「複数の文の入れ物」として扱い、
  *           dbg.stepOver()をそのまま使わず内部でラップしている）
- *   call  … callDepth 変化点           関数呼び出し/リターン境界（最粗粒度）
+ *   call  … 呼び出しの変化点           関数呼び出し/リターン境界（最粗粒度）。callDepth か、一番内側のフレームの番号が変わる所
  */
 
 import { sessionLogger } from './session-logger.js';
@@ -22,6 +22,16 @@ import { sessionLogger } from './session-logger.js';
  * 1回でスキップしてしまう（実行直後に「文」を押すと最後まで進んでしまう不具合）。
  */
 const STMT_CONTAINER_TYPES = new Set(['Program', 'BlockStatement']);
+
+/**
+ * 続く 2 つのイベントの間で、同じ深さのまま別の呼び出しに移ったか（組み込み関数から続けて呼ばれた sorted の key・map など。台帳 XR-076）。
+ * フレームに番号（callId）のないトレースと、実行の流れの切り替わりは、移ったと数えない
+ */
+function movesToNextCall(a, b) {
+  const x = a.callStack?.[a.callStack.length - 1]?.callId;
+  const y = b.callStack?.[b.callStack.length - 1]?.callId;
+  return a.flow === b.flow && x != null && y != null && x !== y;
+}
 
 export class StepController {
   /** @type {import('./debugger-adapter.js').DebuggerAdapter} */
@@ -165,7 +175,7 @@ export class StepController {
 
   /**
    * 関数呼び出し単位で前進。
-   * callDepth が現在と異なる最初の trace イベントへジャンプする。
+   * callDepth が現在と異なるか、別の呼び出しに移った最初の trace イベントへジャンプする。
    * （関数エントリ↑ or リターン↓ のたびに止まる）
    */
   stepCallForward() {
@@ -177,7 +187,7 @@ export class StepController {
       if (dbg.cursor >= trace.length) return;
       const startDepth  = trace[dbg.cursor]?.callDepth ?? 0;
       let   next        = dbg.cursor + 1;
-      while (next < trace.length && trace[next].callDepth === startDepth) {
+      while (next < trace.length && trace[next].callDepth === startDepth && !movesToNextCall(trace[next - 1], trace[next])) {
         next++;
       }
       dbg.cursor = Math.min(next, trace.length);
@@ -190,7 +200,7 @@ export class StepController {
 
   /**
    * 関数呼び出し単位で後退。
-   * callDepth が現在と異なる直前の trace イベントへジャンプする。
+   * callDepth が現在と異なるか、別の呼び出しだった直前の trace イベントへジャンプする。
    */
   stepCallBackward() {
     const dbg = this.#adapter.getDebugger();
@@ -201,7 +211,7 @@ export class StepController {
       if (dbg.cursor === 0) return;
       const startDepth = trace[dbg.cursor]?.callDepth ?? 0;
       let   prev       = dbg.cursor - 1;
-      while (prev > 0 && trace[prev].callDepth === startDepth) {
+      while (prev > 0 && trace[prev].callDepth === startDepth && !(trace[prev + 1] && movesToNextCall(trace[prev], trace[prev + 1]))) {
         prev--;
       }
       dbg.cursor = prev;

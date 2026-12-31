@@ -2,6 +2,7 @@
  * trace-builder.test.js — TraceBuilder のユニットテスト
  */
 
+import { JSDebugger } from '../../web/interpreter.bundle.js';   // 画面と同じエンジン（npm run build:interp）
 import { TraceBuilder } from '../../src/core/trace-builder.js';
 
 // ── テスト用の最小 TraceEvent 生成ヘルパー ──────────────────────────────────
@@ -667,5 +668,74 @@ describe('TraceBuilder.buildCallTree()：実行の流れ', () => {
     const trace = [fev(null, [], []), fev(null, [fr('main')], []), fev(null, [fr('main'), fr('f')], []), fev(null, [fr('main')], [])];
     const [m] = new TraceBuilder(trace).buildCallTree();
     expect(m.children.map(n => [n.funcName, n.spawned])).toEqual([['f', undefined]]);
+  });
+});
+
+describe('TraceBuilder.buildCallTree()：組み込み関数から続けて呼ばれた呼び出し（台帳 XR-076）', () => {
+  /** 木を「名前(引数)=戻り値」の入れ子にする */
+  const show = (nodes) => nodes.map(n => [`${n.funcName}(${n.args[0] ?? ''})=${JSON.stringify(n.returnVal)}`, ...(n.children.length ? [show(n.children)] : [])]);
+  const tree = (src) => show(new TraceBuilder(new JSDebugger(src).trace, src).buildCallTree());
+
+  test('map・sort のコールバックは、呼ばれた回数だけ箱になり、戻り値はその呼び出しのもの', () => {
+    expect(tree('function f(n) {\n  return n * 10;\n}\n[3, 1].map(f);\n')).toEqual([['f(3)=30'], ['f(1)=10']]);
+    expect(tree('[3, 1].map(n => n * 10);\n')).toEqual([['(anonymous)(3)=30'], ['(anonymous)(1)=10']]);
+    expect(tree('[3].map(n => n * 10);\n')).toEqual([['(anonymous)(3)=30']]);   // 1 回だけでも、map の結果 [30] にしない
+    expect(tree('[3, 1, 2].sort((a, b) => a - b);\n').length).toBeGreaterThan(1);
+  });
+
+  test('値を返さないコールバック・例外で抜けた呼び出しは、戻り値なし（組み込み関数の結果にしない）', () => {
+    expect(tree('[3, 1].map(n => { n + 1; });\n')).toEqual([['(anonymous)(3)=undefined'], ['(anonymous)(1)=undefined']]);
+    expect(tree('new Promise(() => {});\n')[0][0]).toMatch(/=undefined$/);   // Promise を executor の戻り値にしない
+    expect(tree('try {\n  [3, 1].map(n => { if (n === 1) throw new Error("x"); return n; });\n} catch (e) {}\n'))
+      .toEqual([['(anonymous)(3)=3'], ['(anonymous)(1)=undefined']]);
+  });
+
+  test('続けて呼ばれた呼び出しの中の呼び出しは、それぞれの子になる', () => {
+    expect(tree('const g = x => x + 1;\nconst f = n => g(n) * 10;\n[3, 1].map(f);\n'))
+      .toEqual([['f(3)=40', [['g(3)=4']]], ['f(1)=20', [['g(1)=2']]]]);
+  });
+
+  test('ふつうの呼び出し・再帰・new は今までどおり。引数の既定値は戻り値と取り違えない', () => {
+    expect(tree('function f(n) { return n * 10; }\nf(1) + f(2);\n')).toEqual([['f(1)=10'], ['f(2)=20']]);
+    expect(tree('function f(n) { return n === 0 ? 1 : n * f(n - 1); }\nf(2);\n')).toEqual([['f(2)=2', [['f(1)=1', [['f(0)=1']]]]]]);
+    expect(tree('class A { constructor(v) { this.v = v; } }\nnew A(1);\n')).toEqual([['A(1)={"v":1}']]);
+    expect(tree('[3].map((n, i, xs, k = 5) => n + k);\n')).toEqual([['(anonymous)(3)=8']]);
+  });
+
+  test('1 つのイベントで 2 段深くなっても、両方の箱を開く（親のコンストラクターのフィールドの初期化）', () => {
+    expect(tree('class A { x = 1; constructor(v) { this.v = v; } }\nclass B extends A {}\nnew B(3);\n'))
+      .toEqual([['B()={"x":1,"v":3}', [['A(3)=undefined', [['<instance_members_initializer>()=undefined']]]]]]);
+  });
+
+  test('ジェネレーターのあるトレースでも同じ。ジェネレーターは再開しても 1 つの箱', () => {
+    const src = 'function* g() { yield 1; yield 2; }\nconst it = g();\nit.next();\n[3, 1].map(n => n * 10);\nit.next();\n';
+    expect(tree(src)).toEqual([['g()=undefined'], ['(anonymous)(3)=30'], ['(anonymous)(1)=10']]);
+  });
+
+  /** ほかの言語のトレースの形（手で書く）。cs はフレームの配列 */
+  const at = (phase, nodeType, depth, cs, matchIdx, value) => ({ ...ev(phase, nodeType, 1), depth, callDepth: cs.length, callStack: cs, matchIdx, value });
+  const one = (trace) => { const [n] = new TraceBuilder(trace).buildCallTree(); return n.returnVal; };
+
+  test('名前で直接呼んだときは、呼んだ側の式の値（型を直した後の値。Java の double の関数の return 6 は 6.0）', () => {
+    const fn = function f() {};
+    const f = [{ name: 'f', args: [], callId: 1 }];
+    const trace = [
+      at('enter', 'Program', 0, [], 7),
+      at('enter', 'CallExpression', 1, [], 6),
+      at('enter', 'Identifier', 2, [], 3), at('exit', 'Identifier', 2, [], 2, fn),
+      at('enter', 'BlockStatement', 2, f, 5), at('exit', 'BlockStatement', 2, f, 4, 6),
+      at('exit', 'CallExpression', 1, [], 1, 6.5),
+      at('exit', 'Program', 0, [], 0),
+    ];
+    // JS のエンジンが利用者の関数と見なすのは自分が作ったものだけなので、ここでは名前の違う組み込みと同じ扱い＝本体の値
+    expect(one(trace)).toBe(6);
+    const user = new JSDebugger('function f() {}\nf;\n').trace.find(e => e.phase === 'exit' && e.nodeType === 'Identifier').value;
+    trace[3].value = user;
+    expect(one(trace)).toBe(6.5);
+  });
+
+  test('プログラムが呼んだ main の戻り値は出さない（今までどおり）', () => {
+    const m = [{ name: 'main', args: [], callId: 1 }];
+    expect(one([at('enter', 'Program', 0, [], 3), at('enter', 'BlockStatement', 1, m, 2), at('exit', 'BlockStatement', 1, m, 1, 0), at('exit', 'Program', 0, [], 0)])).toBeUndefined();
   });
 });

@@ -72,10 +72,10 @@ function isJSFunc(v) {
 
 /**
  * トレースから深さ別の関数呼び出し区間リストを構築する。
- * 各 humanStep で callStack を参照し、同じ深さで同じ関数が連続する区間を
- * ひとつのセグメントにまとめる。
+ * 各 humanStep で callStack を参照し、同じ深さで同じ呼び出しが連続する区間を
+ * ひとつのセグメントにまとめる（呼び出しはフレームの番号 callId で見分け、なければ関数の名前で見る。台帳 XR-076）。
  */
-function buildFlameSegments(trace, humanSteps) {
+export function buildFlameSegments(trace, humanSteps) {
   if (!humanSteps.length) return { segments: [], maxDepth: 0 };
 
   let maxDepth = 0;
@@ -88,6 +88,7 @@ function buildFlameSegments(trace, humanSteps) {
 
   for (let d = 0; d <= maxDepth; d++) {
     let curName  = null;
+    let curKey   = null;
     let curStart = 0;
 
     for (let hi = 0; hi < N; hi++) {
@@ -97,12 +98,14 @@ function buildFlameSegments(trace, humanSteps) {
         : ev.callDepth >= d
           ? (ev.callStack[d - 1]?.name || '(anonymous)')
           : null;
+      const key = name === null ? null : d === 0 ? name : (ev.callStack[d - 1]?.callId ?? name);
 
-      if (name !== curName) {
+      if (key !== curKey) {
         if (curName !== null) {
           segments.push({ depth: d, startHi: curStart, endHi: hi - 1, name: curName });
         }
         curName  = name;
+        curKey   = key;
         curStart = hi;
       }
     }

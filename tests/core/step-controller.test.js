@@ -293,3 +293,35 @@ describe('StepController — stepBackward (human)', () => {
     expect(dbg.cursor).toBe(4);
   });
 });
+
+// ── 関数の単位：組み込み関数から続けて呼ばれた呼び出し（台帳 XR-076） ─────────
+
+describe('StepController – 関数の単位は、同じ深さで次の呼び出しに移る所でも止まる', () => {
+  const run = (trace) => {
+    const dbg = { cursor: 0, trace, isDone() { return this.cursor >= this.trace.length; } };
+    const ctrl = new StepController({ getDebugger: () => dbg, moveTo: (c) => { dbg.cursor = c; } });
+    const fwd = [];
+    while (!dbg.isDone()) { ctrl.stepCallForward(); fwd.push(dbg.cursor); }
+    const back = [];
+    while (dbg.cursor > 0) { ctrl.stepCallBackward(); back.push(dbg.cursor); }
+    return { fwd, back };
+  };
+  const e = (callId, flow) => ({
+    phase: 'enter', nodeType: 'X', loc: { line: 1, column: 0 }, callDepth: callId ? 1 : 0, callStack: callId ? [{ name: 'f', callId }] : [], ...(flow ? { flow } : {}),
+  });
+
+  test('map のコールバック 2 回：前進は次の呼び出しの始まり、後退は前の呼び出しの終わり', () => {
+    const { fwd, back } = run([e(0), e(1), e(1), e(2), e(2), e(0)]);
+    expect(fwd).toEqual([1, 3, 5, 6]);
+    expect(back).toEqual([4, 2, 0]);   // 末尾（トレースの後）は深さ 0 とみなす
+  });
+
+  test('実行の流れの切り替わりでは止まらない（深さが同じなら、今までどおり）', () => {
+    expect(run([e(0, 1), e(1, 2), e(2, 3), e(1, 2), e(0, 1)]).fwd).toEqual([1, 4, 5]);
+  });
+
+  test('フレームに番号のないトレースは、深さだけで見る', () => {
+    const strip = (x) => ({ ...x, callStack: x.callStack.map(({ name }) => ({ name })) });
+    expect(run([e(0), e(1), e(2), e(0)].map(strip)).fwd).toEqual([1, 3, 4]);
+  });
+});

@@ -7,6 +7,7 @@
 
 import { flattenEnv, BUILTIN_NAMES } from '../utils/format.js';
 import { getLanguage } from '../lang/index.js';
+import { vm } from '../utils/value-model.js';
 import { walkPost } from './tree-walk.js';
 
 /** 関数・クラス値か判定（列/変数に載せない対象） */
@@ -165,7 +166,7 @@ export class TraceBuilder {
    *   { id, funcName, args, returnVal,
    *     callStepIdx, returnStepIdx, treeDepth, children[] }
    *
-   * callDepth の増減を監視して関数の進入／復帰を検出する。
+   * 関数の進入／復帰は、呼び出しの深さの増減と、フレームの番号（callId）の変化で検出する（#syncCalls）。
    *
    * @returns {Object[]} ルートノードの配列
    */
@@ -173,58 +174,23 @@ export class TraceBuilder {
     if (this.#fullCallTreeCache !== null) return this.#fullCallTreeCache;
     if (this.#trace.some(ev => ev.flows)) return (this.#fullCallTreeCache = this.#buildFlowCallTree());
 
-    const roots     = [];
-    const nodeStack = [];
-    let   nodeId    = 0;
-    let   prevDepth = this.#trace[0]?.callDepth ?? 0;
+    const roots = [];
+    const stack = [];   // 開いている呼び出し（外→内）。{ node, callId, bodyDepth, last }
+    const ids = { next: 0 };
+    const base = this.#trace[0]?.callDepth ?? 0;
 
     for (let i = 1; i < this.#trace.length; i++) {
-      const ev    = this.#trace[i];
-      const depth = ev.callDepth ?? 0;
-
-      if (depth > prevDepth) {
-        // 関数進入: callStack[last] が最内側（新しい）フレーム
-        const cs    = ev.callStack;
-        const frame = cs?.[cs.length - 1];
-        const parent = nodeStack.length > 0 ? nodeStack[nodeStack.length - 1] : null;
-
-        const node = {
-          id:             nodeId++,
-          funcName:       frame?.name ?? '(anonymous)',
-          args:           Array.isArray(frame?.args) ? frame.args.slice() : [],
-          returnVal:      undefined,
-          callStepIdx:    i,
-          returnStepIdx:  null,
-          treeDepth:      nodeStack.length,
-          children:       [],
-        };
-
-        if (parent) {
-          parent.children.push(node);
-        } else {
-          roots.push(node);
-        }
-        nodeStack.push(node);
-
-      } else if (depth < prevDepth) {
-        // 関数復帰（複数レベルを一度に抜ける場合も考慮）
-        const levelsReturned = prevDepth - depth;
-        for (let j = 0; j < levelsReturned && nodeStack.length > 0; j++) {
-          const node = nodeStack.pop();
-          node.returnStepIdx = i;
-          if (j === 0 && ev.value !== undefined) {
-            node.returnVal = ev.value;
-          }
-        }
-      }
-
-      prevDepth = depth;
+      const ev = this.#trace[i];
+      const cs = ev.callStack;
+      // 番号のあるトレースは、callDepth でなくフレームの数で見る（番号とフレームを 1 つずつ合わせるため）
+      const depth = (cs?.length && cs[cs.length - 1].callId != null ? cs.length : (ev.callDepth ?? 0)) - base;
+      this.#syncCalls(stack, cs, base, depth, i, ids, roots, () => null);
     }
 
     // 未クローズのノードを閉じる（例: 実行途中で停止）
     const lastIdx = this.#trace.length - 1;
-    while (nodeStack.length > 0) {
-      const node = nodeStack.pop();
+    while (stack.length > 0) {
+      const { node } = stack.pop();
       if (node.returnStepIdx === null) node.returnStepIdx = lastIdx;
     }
 
@@ -236,23 +202,23 @@ export class TraceBuilder {
    * 実行の流れ（ゴルーチン・ジェネレーター）があるトレースの呼び出しツリー（GoVisualizer の ADR-008 の 4・台帳 XR-027）。
    *
    * 流れを切り替えると callDepth は別の流れの深さになるので、流れごとにノードのスタックと前の深さを持ち、
-   * そのイベントの流れ（ev.flow）の深さの増減だけを見る。next() でつながったジェネレーターは、callStack の base から上が自分のフレーム。
+   * そのイベントの流れ（ev.flow）の深さの増減とフレームの番号だけを見る。next() でつながったジェネレーターは、callStack の base から上が自分のフレーム。
    * 流れの最初の呼び出しは、その流れを作った時（flows に初めて現れたイベント）に動いていた流れの、一番内側の呼び出しの子にし、
    * spawned（点線の枝）を付ける。流れが終わった（状態 done）ら、開いたままの呼び出しを閉じる。終わらなかった流れの呼び出しは開いたまま。
    * flows のないイベント（流れが 1 つの間）は main の流れ。ジェネレーターを何度再開しても、1 つの呼び出しは 1 つのノード
    */
   #buildFlowCallTree() {
     const roots = [];
-    let nodeId = 0;
+    const ids = { next: 0 };
     const MAIN = Symbol('main');
-    const st = new Map();   // 流れ → { stack: Node[], depth }
-    const get = (k) => { if (!st.has(k)) st.set(k, { stack: [], depth: 0 }); return st.get(k); };
+    const st = new Map();   // 流れ → 開いている呼び出し（外→内。#syncCalls の stack）
+    const get = (k) => { if (!st.has(k)) st.set(k, []); return st.get(k); };
     const spawnParent = new Map();   // 流れ → 作った時の親のノード（null なら根）
     const known = new Set();
     const closed = new Set();
     let mainId = null;
     const keyOf = (id) => (id === undefined || id === null || id === mainId ? MAIN : id);
-    get(MAIN).depth = this.#trace[0]?.callDepth ?? 0;
+    const mainBase = this.#trace[0]?.callDepth ?? 0;
 
     for (let i = 1; i < this.#trace.length; i++) {
       const ev = this.#trace[i];
@@ -267,42 +233,19 @@ export class TraceBuilder {
           // 初めて現れた流れ：作ったのは、前のイベントの時点で動いていた流れ（このイベントの流れが新しい流れなら、前のイベントの流れ）
           const prevFlow = this.#trace[i - 1]?.flow;
           const by = ev.flow === f.id ? get(keyOf(prevFlow)) : creator;
-          spawnParent.set(f.id, by.stack[by.stack.length - 1] ?? null);
+          spawnParent.set(f.id, by[by.length - 1]?.node ?? null);
         }
       }
       const key = keyOf(ev.flow);
-      const s = get(key);
       const me = flows?.find(f => f.id === ev.flow);
-      const depth = (ev.callStack ? ev.callStack.length : (ev.callDepth ?? 0)) - (me?.base ?? 0);
-
-      if (depth > s.depth) {
-        const cs = ev.callStack;
-        for (let d = s.depth; d < depth; d++) {
-          const frame = cs?.[(me?.base ?? 0) + d];
-          const parent = s.stack[s.stack.length - 1] ?? (key === MAIN ? null : spawnParent.get(key) ?? null);
-          const node = {
-            id: nodeId++,
-            funcName: frame?.name ?? '(anonymous)',
-            args: Array.isArray(frame?.args) ? frame.args.slice() : [],
-            returnVal: undefined,
-            callStepIdx: i,
-            returnStepIdx: null,
-            treeDepth: parent ? parent.treeDepth + 1 : 0,
-            children: [],
-          };
-          if (s.stack.length === 0 && key !== MAIN) { node.spawned = true; node.flow = key; }
-          if (parent) parent.children.push(node);
-          else roots.push(node);
-          s.stack.push(node);
-        }
-      } else if (depth < s.depth) {
-        for (let j = 0; j < s.depth - depth && s.stack.length > 0; j++) {
-          const node = s.stack.pop();
-          node.returnStepIdx = i;
-          if (j === 0 && ev.value !== undefined) node.returnVal = ev.value;
-        }
-      }
-      s.depth = depth;
+      const base = (me?.base ?? 0) + (key === MAIN ? mainBase : 0);
+      const depth = (ev.callStack ? ev.callStack.length : (ev.callDepth ?? 0)) - base;
+      this.#syncCalls(get(key), ev.callStack, base, depth, i, ids, roots, (node) => {
+        if (key === MAIN) return null;
+        node.spawned = true;
+        node.flow = key;
+        return spawnParent.get(key) ?? null;
+      });
 
       // 終わった流れの、開いたままの呼び出しを閉じる
       if (flows) {
@@ -310,14 +253,106 @@ export class TraceBuilder {
           if (f.state !== 'done' || closed.has(f.id) || f.id === mainId) continue;
           closed.add(f.id);
           const fs = st.get(f.id);
-          while (fs?.stack.length) { const node = fs.stack.pop(); if (node.returnStepIdx === null) node.returnStepIdx = i; }
-          if (fs) fs.depth = 0;
+          while (fs?.length) { const { node } = fs.pop(); if (node.returnStepIdx === null) node.returnStepIdx = i; }
         }
       }
     }
 
     // 終わりまで開いたままの呼び出し（リーク・デッドロックで止まったままの流れ）は、returnStepIdx を null のまま残す（最後まで「実行中」に見せる）
     return roots;
+  }
+
+  /**
+   * 開いている呼び出し stack を、イベント i のコールスタックに合わせる：なくなった呼び出しを閉じ、新しい呼び出しの箱を開く。
+   *
+   * 組み込み関数から続けて呼ばれた呼び出し（sorted の key・map・sort のコールバック）は、間に浅いイベントがなく、深さが変わらない。
+   * そこで、深さが同じでもフレームの番号（callId）が変わったら別の呼び出しとする。番号のないトレースは、深さだけで見る（台帳 XR-076）
+   * @param {{ node: object, callId: number|null, bodyDepth: number|null, last: object|null }[]} stack
+   *   bodyDepth は本体の深さ（フレームの中で一番浅い ev.depth）、last は本体の exit（その後に続きのイベントがあれば null）
+   * @param {Object[]|undefined} frames  イベントのコールスタック（base から上が、この木で見るフレーム）
+   * @param {number} base
+   * @param {number} depth  base から数えた呼び出しの深さ
+   * @param {number} i      イベントの位置
+   * @param {{ next: number }} ids  次のノードの番号
+   * @param {Object[]} roots
+   * @param {(node: object) => object|null} outerParent  stack が空のときの親（なければ null で、根になる）
+   */
+  #syncCalls(stack, frames, base, depth, i, ids, roots, outerParent) {
+    const ev = this.#trace[i];
+    // 番号は呼び出しごとに違うので、内側から見て同じ呼び出しがあれば、その外側も同じ（深い再帰でも、毎回全部は比べない）
+    let keep = Math.min(stack.length, Math.max(depth, 0));
+    while (keep > 0) {
+      const id = frames?.[base + keep - 1]?.callId ?? null;
+      const open = stack[keep - 1].callId;
+      if (open === null || id === null || open === id) break;
+      keep--;
+    }
+
+    for (let innermost = true; stack.length > keep; innermost = false) {
+      const call = stack.pop();
+      call.node.returnStepIdx = i;
+      const direct = stack.length === keep && depth === keep;   // ev は、この呼び出しを呼んだ側のイベント
+      // 番号のないトレースは、浅くなったイベントの値を、一番内側の呼び出しの戻り値とする
+      const value = call.callId === null ? (innermost ? ev.value : undefined) : this.#returnValue(call, direct ? ev : null);
+      if (value !== undefined) call.node.returnVal = value;
+    }
+
+    while (stack.length < depth) {
+      const frame = frames?.[base + stack.length] ?? frames?.[frames.length - 1];
+      const node = {
+        id:             ids.next++,
+        funcName:       frame?.name ?? '(anonymous)',
+        args:           Array.isArray(frame?.args) ? frame.args.slice() : [],
+        returnVal:      undefined,
+        callStepIdx:    i,
+        returnStepIdx:  null,
+        treeDepth:      0,
+        children:       [],
+      };
+      const parent = stack.length > 0 ? stack[stack.length - 1].node : outerParent(node);
+      if (parent) {
+        node.treeDepth = parent.treeDepth + 1;
+        parent.children.push(node);
+      } else {
+        roots.push(node);
+      }
+      stack.push({ node, callId: frame?.callId ?? null, bodyDepth: null, last: null });
+    }
+
+    const top = stack[stack.length - 1];
+    if (top) {
+      // 引数の既定値・C++ の初期化子は、本体より先に、本体より深い所で動くことがある
+      top.bodyDepth = Math.min(top.bodyDepth ?? Infinity, ev.depth);
+      top.last = ev.phase === 'exit' && ev.depth === top.bodyDepth ? ev : null;
+    }
+  }
+
+  /**
+   * 終わった呼び出しの戻り値。
+   *
+   * 呼んだ側の式の値は、組み込み関数が呼んだときは組み込み関数の結果（sorted が返すリストなど）なので、そのままは使えない。
+   * - 呼んだ側の式が、その関数を名前で直接呼んだもの：式の値（戻り値の型に直した後の値。Java の double の関数の return 6 は 6.0）
+   * - ほか：本体の値（どの言語のエンジンも、return の値を本体の exit に載せる）。フレームの最後のイベントが本体の exit で
+   *   なければ、例外で抜けたので、値はない
+   * - 本体の値がない（コンストラクター・Python の return のない関数）：作った物・None のときだけ、式の値
+   * - プログラムが呼んだ main：値を出さない（今までどおり）
+   * @param {{ node: object, last: object|null }} call
+   * @param {object|null} callerEv  呼び出しのすぐ後の、呼んだ側のイベント（なければ null）
+   */
+  #returnValue(call, callerEv) {
+    if (callerEv?.nodeType === 'Program') return undefined;
+    const outer = callerEv?.phase === 'exit' ? callerEv.value : undefined;
+    let kind = null;
+    if (outer !== undefined) {
+      const callee = this.#trace[callerEv.matchIdx + 1];   // 式の最初の子。関数を名前で呼ぶ式なら、呼ばれる関数
+      const fn = callee?.phase === 'enter' ? this.#trace[callee.matchIdx]?.value : undefined;
+      if (fn !== undefined) kind = vm().kind(fn);
+      if ((kind === 'function' || kind === 'class') && fn.name === call.node.funcName) return outer;
+    }
+    if (!call.last) return undefined;
+    if (call.last.value !== undefined || outer === undefined) return call.last.value;
+    const made = kind === 'class' || (/^(New|Construct)Expression$/.test(callerEv.nodeType) && kind !== 'native');
+    return made || vm().kind(outer) === 'none' ? outer : undefined;
   }
 
   /**
